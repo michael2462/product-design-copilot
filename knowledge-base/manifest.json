@@ -1,0 +1,1314 @@
+{
+  "name": "AI Product Design Copilot Knowledge Base",
+  "version": "1.1",
+  "language": "English",
+  "unit_count": 82,
+  "domains": {
+    "01-ux-heuristics": 10,
+    "02-information-architecture-navigation": 6,
+    "03-interaction-cognitive-principles": 7,
+    "04-common-ux-patterns": 6,
+    "05-forms-multistep-flows": 7,
+    "06-accessibility": 8,
+    "07-mobile-web-conventions": 6,
+    "08-ux-antipatterns": 6,
+    "09-human-ai-interaction": 10,
+    "10-complex-enterprise-systems": 7,
+    "11-dashboards-data-visualization": 9
+  },
+  "units": [
+    {
+      "id": "01-01-visibility-of-system-status",
+      "title": "Visibility of System Status",
+      "category": "01-ux-heuristics",
+      "path": "01-ux-heuristics/01-01-visibility-of-system-status.md",
+      "tags": [
+        "feedback",
+        "status",
+        "loading",
+        "state"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_heuristics"
+      ]
+    },
+    {
+      "id": "01-02-match-between-system-and-the-real-world",
+      "title": "Match Between System and the Real World",
+      "category": "01-ux-heuristics",
+      "path": "01-ux-heuristics/01-02-match-between-system-and-the-real-world.md",
+      "tags": [
+        "mental-model",
+        "language",
+        "terminology"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_heuristics"
+      ]
+    },
+    {
+      "id": "01-03-user-control-and-freedom",
+      "title": "User Control and Freedom",
+      "category": "01-ux-heuristics",
+      "path": "01-ux-heuristics/01-03-user-control-and-freedom.md",
+      "tags": [
+        "undo",
+        "cancel",
+        "recovery",
+        "control"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_heuristics"
+      ]
+    },
+    {
+      "id": "01-04-consistency-and-standards",
+      "title": "Consistency and Standards",
+      "category": "01-ux-heuristics",
+      "path": "01-ux-heuristics/01-04-consistency-and-standards.md",
+      "tags": [
+        "consistency",
+        "standards",
+        "conventions"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_heuristics",
+        "nng_consistency"
+      ]
+    },
+    {
+      "id": "01-05-error-prevention",
+      "title": "Error Prevention",
+      "category": "01-ux-heuristics",
+      "path": "01-ux-heuristics/01-05-error-prevention.md",
+      "tags": [
+        "errors",
+        "prevention",
+        "constraints"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_heuristics",
+        "nng_errors"
+      ]
+    },
+    {
+      "id": "01-06-recognition-rather-than-recall",
+      "title": "Recognition Rather Than Recall",
+      "category": "01-ux-heuristics",
+      "path": "01-ux-heuristics/01-06-recognition-rather-than-recall.md",
+      "tags": [
+        "memory",
+        "recognition",
+        "context"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_heuristics"
+      ]
+    },
+    {
+      "id": "01-07-flexibility-and-efficiency-of-use",
+      "title": "Flexibility and Efficiency of Use",
+      "category": "01-ux-heuristics",
+      "path": "01-ux-heuristics/01-07-flexibility-and-efficiency-of-use.md",
+      "tags": [
+        "efficiency",
+        "shortcuts",
+        "power-users"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_heuristics"
+      ]
+    },
+    {
+      "id": "01-08-aesthetic-and-minimalist-design",
+      "title": "Aesthetic and Minimalist Design",
+      "category": "01-ux-heuristics",
+      "path": "01-ux-heuristics/01-08-aesthetic-and-minimalist-design.md",
+      "tags": [
+        "minimalism",
+        "hierarchy",
+        "clutter"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_heuristics"
+      ]
+    },
+    {
+      "id": "01-09-help-users-recognize-diagnose-and-recover-from-errors",
+      "title": "Help Users Recognize, Diagnose, and Recover from Errors",
+      "category": "01-ux-heuristics",
+      "path": "01-ux-heuristics/01-09-help-users-recognize-diagnose-and-recover-from-errors.md",
+      "tags": [
+        "errors",
+        "recovery",
+        "error-message"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "nng_heuristics",
+        "gov_validation"
+      ]
+    },
+    {
+      "id": "01-10-help-and-documentation",
+      "title": "Help and Documentation",
+      "category": "01-ux-heuristics",
+      "path": "01-ux-heuristics/01-10-help-and-documentation.md",
+      "tags": [
+        "help",
+        "documentation",
+        "support"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_heuristics"
+      ]
+    },
+    {
+      "id": "02-01-clear-and-predictive-labels",
+      "title": "Clear and Predictive Labels",
+      "category": "02-information-architecture-navigation",
+      "path": "02-information-architecture-navigation/02-01-clear-and-predictive-labels.md",
+      "tags": [
+        "labels",
+        "information-scent",
+        "navigation"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_links",
+        "nng_ia"
+      ]
+    },
+    {
+      "id": "02-02-information-hierarchy-and-grouping",
+      "title": "Information Hierarchy and Grouping",
+      "category": "02-information-architecture-navigation",
+      "path": "02-information-architecture-navigation/02-02-information-hierarchy-and-grouping.md",
+      "tags": [
+        "hierarchy",
+        "grouping",
+        "taxonomy"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_ia",
+        "laws_proximity"
+      ]
+    },
+    {
+      "id": "02-03-findability-and-discoverability",
+      "title": "Findability and Discoverability",
+      "category": "02-information-architecture-navigation",
+      "path": "02-information-architecture-navigation/02-03-findability-and-discoverability.md",
+      "tags": [
+        "findability",
+        "discoverability",
+        "visibility"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_findability"
+      ]
+    },
+    {
+      "id": "02-04-wayfinding-and-current-location",
+      "title": "Wayfinding and Current Location",
+      "category": "02-information-architecture-navigation",
+      "path": "02-information-architecture-navigation/02-04-wayfinding-and-current-location.md",
+      "tags": [
+        "wayfinding",
+        "orientation",
+        "current-location"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_wayfinding"
+      ]
+    },
+    {
+      "id": "02-05-choose-navigation-for-the-task-model",
+      "title": "Choose Navigation for the Task Model",
+      "category": "02-information-architecture-navigation",
+      "path": "02-information-architecture-navigation/02-05-choose-navigation-for-the-task-model.md",
+      "tags": [
+        "navigation-model",
+        "workflow",
+        "linear-flow"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "gov_nav",
+        "gov_patterns"
+      ]
+    },
+    {
+      "id": "02-06-breadcrumbs-and-hierarchical-navigation",
+      "title": "Breadcrumbs and Hierarchical Navigation",
+      "category": "02-information-architecture-navigation",
+      "path": "02-information-architecture-navigation/02-06-breadcrumbs-and-hierarchical-navigation.md",
+      "tags": [
+        "breadcrumbs",
+        "hierarchy",
+        "navigation"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_wayfinding",
+        "nng_ia"
+      ]
+    },
+    {
+      "id": "03-01-progressive-disclosure",
+      "title": "Progressive Disclosure",
+      "category": "03-interaction-cognitive-principles",
+      "path": "03-interaction-cognitive-principles/03-01-progressive-disclosure.md",
+      "tags": [
+        "progressive-disclosure",
+        "complexity",
+        "advanced-options"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_progressive"
+      ]
+    },
+    {
+      "id": "03-02-reduce-cognitive-load",
+      "title": "Reduce Cognitive Load",
+      "category": "03-interaction-cognitive-principles",
+      "path": "03-interaction-cognitive-principles/03-02-reduce-cognitive-load.md",
+      "tags": [
+        "cognitive-load",
+        "working-memory",
+        "complexity"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_cognitive",
+        "nng_progressive"
+      ]
+    },
+    {
+      "id": "03-03-hicks-law-and-choice-complexity",
+      "title": "Hick's Law and Choice Complexity",
+      "category": "03-interaction-cognitive-principles",
+      "path": "03-interaction-cognitive-principles/03-03-hicks-law-and-choice-complexity.md",
+      "tags": [
+        "hicks-law",
+        "choice",
+        "decision"
+      ],
+      "evidence_level": "secondary-reference",
+      "sources": [
+        "laws_hick"
+      ]
+    },
+    {
+      "id": "03-04-fittss-law-and-target-acquisition",
+      "title": "Fitts's Law and Target Acquisition",
+      "category": "03-interaction-cognitive-principles",
+      "path": "03-interaction-cognitive-principles/03-04-fittss-law-and-target-acquisition.md",
+      "tags": [
+        "fitts-law",
+        "target-size",
+        "touch"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "laws_fitts",
+        "apple_access",
+        "wcag"
+      ]
+    },
+    {
+      "id": "03-05-familiar-mental-models-and-conventions",
+      "title": "Familiar Mental Models and Conventions",
+      "category": "03-interaction-cognitive-principles",
+      "path": "03-interaction-cognitive-principles/03-05-familiar-mental-models-and-conventions.md",
+      "tags": [
+        "mental-model",
+        "conventions",
+        "learnability"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "laws_jakob",
+        "nng_consistency"
+      ]
+    },
+    {
+      "id": "03-06-proximity-and-visual-grouping",
+      "title": "Proximity and Visual Grouping",
+      "category": "03-interaction-cognitive-principles",
+      "path": "03-interaction-cognitive-principles/03-06-proximity-and-visual-grouping.md",
+      "tags": [
+        "gestalt",
+        "proximity",
+        "grouping"
+      ],
+      "evidence_level": "secondary-reference",
+      "sources": [
+        "laws_proximity"
+      ]
+    },
+    {
+      "id": "03-07-affordances-and-signifiers",
+      "title": "Affordances and Signifiers",
+      "category": "03-interaction-cognitive-principles",
+      "path": "03-interaction-cognitive-principles/03-07-affordances-and-signifiers.md",
+      "tags": [
+        "affordance",
+        "signifier",
+        "discoverability"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_errors"
+      ]
+    },
+    {
+      "id": "04-01-onboarding-and-first-use-guidance",
+      "title": "Onboarding and First-Use Guidance",
+      "category": "04-common-ux-patterns",
+      "path": "04-common-ux-patterns/04-01-onboarding-and-first-use-guidance.md",
+      "tags": [
+        "onboarding",
+        "first-use",
+        "education"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "gov_patterns",
+        "nng_progressive"
+      ]
+    },
+    {
+      "id": "04-02-dialogs-and-interruptions",
+      "title": "Dialogs and Interruptions",
+      "category": "04-common-ux-patterns",
+      "path": "04-common-ux-patterns/04-02-dialogs-and-interruptions.md",
+      "tags": [
+        "dialog",
+        "modal",
+        "interruption"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "material_dialog",
+        "gov_patterns"
+      ]
+    },
+    {
+      "id": "04-03-search-as-direct-access-and-recovery",
+      "title": "Search as Direct Access and Recovery",
+      "category": "04-common-ux-patterns",
+      "path": "04-common-ux-patterns/04-03-search-as-direct-access-and-recovery.md",
+      "tags": [
+        "search",
+        "findability",
+        "results"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "baymard_search",
+        "apple_nav"
+      ]
+    },
+    {
+      "id": "04-04-filtering-and-refinement",
+      "title": "Filtering and Refinement",
+      "category": "04-common-ux-patterns",
+      "path": "04-common-ux-patterns/04-04-filtering-and-refinement.md",
+      "tags": [
+        "filters",
+        "refinement",
+        "lists"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "sap_filter",
+        "baymard_search"
+      ]
+    },
+    {
+      "id": "04-05-empty-and-zero-states",
+      "title": "Empty and Zero States",
+      "category": "04-common-ux-patterns",
+      "path": "04-common-ux-patterns/04-05-empty-and-zero-states.md",
+      "tags": [
+        "empty-state",
+        "zero-state",
+        "no-results"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "gov_patterns"
+      ]
+    },
+    {
+      "id": "04-06-tabs-and-peer-section-switching",
+      "title": "Tabs and Peer Section Switching",
+      "category": "04-common-ux-patterns",
+      "path": "04-common-ux-patterns/04-06-tabs-and-peer-section-switching.md",
+      "tags": [
+        "tabs",
+        "navigation",
+        "sections"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "apple_tabs",
+        "material_nav"
+      ]
+    },
+    {
+      "id": "05-01-clear-labels-and-input-instructions",
+      "title": "Clear Labels and Input Instructions",
+      "category": "05-forms-multistep-flows",
+      "path": "05-forms-multistep-flows/05-01-clear-labels-and-input-instructions.md",
+      "tags": [
+        "forms",
+        "labels",
+        "instructions"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "wcag_labels",
+        "material_text"
+      ]
+    },
+    {
+      "id": "05-02-minimize-unnecessary-input",
+      "title": "Minimize Unnecessary Input",
+      "category": "05-forms-multistep-flows",
+      "path": "05-forms-multistep-flows/05-02-minimize-unnecessary-input.md",
+      "tags": [
+        "forms",
+        "field-count",
+        "friction"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "baymard_fields",
+        "gov_questions"
+      ]
+    },
+    {
+      "id": "05-03-validation-timing-and-error-recovery",
+      "title": "Validation Timing and Error Recovery",
+      "category": "05-forms-multistep-flows",
+      "path": "05-forms-multistep-flows/05-03-validation-timing-and-error-recovery.md",
+      "tags": [
+        "validation",
+        "errors",
+        "forms"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "gov_validation",
+        "baymard_validation"
+      ]
+    },
+    {
+      "id": "05-04-required-and-optional-fields",
+      "title": "Required and Optional Fields",
+      "category": "05-forms-multistep-flows",
+      "path": "05-forms-multistep-flows/05-04-required-and-optional-fields.md",
+      "tags": [
+        "required",
+        "optional",
+        "forms"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "baymard_required",
+        "gov_questions"
+      ]
+    },
+    {
+      "id": "05-05-break-complex-flows-into-meaningful-steps",
+      "title": "Break Complex Flows into Meaningful Steps",
+      "category": "05-forms-multistep-flows",
+      "path": "05-forms-multistep-flows/05-05-break-complex-flows-into-meaningful-steps.md",
+      "tags": [
+        "multi-step",
+        "flow",
+        "chunking"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "gov_questions",
+        "baymard_fields"
+      ]
+    },
+    {
+      "id": "05-06-progress-indicators-for-long-flows",
+      "title": "Progress Indicators for Long Flows",
+      "category": "05-forms-multistep-flows",
+      "path": "05-forms-multistep-flows/05-06-progress-indicators-for-long-flows.md",
+      "tags": [
+        "progress",
+        "stepper",
+        "wizard"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "gov_questions",
+        "material_progress"
+      ]
+    },
+    {
+      "id": "05-07-review-confirmation-and-safe-submission",
+      "title": "Review, Confirmation, and Safe Submission",
+      "category": "05-forms-multistep-flows",
+      "path": "05-forms-multistep-flows/05-07-review-confirmation-and-safe-submission.md",
+      "tags": [
+        "review",
+        "confirmation",
+        "submission"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "gov_check",
+        "nng_errors"
+      ]
+    },
+    {
+      "id": "06-01-text-alternatives-for-non-text-content",
+      "title": "Text Alternatives for Non-Text Content",
+      "category": "06-accessibility",
+      "path": "06-accessibility/06-01-text-alternatives-for-non-text-content.md",
+      "tags": [
+        "accessibility",
+        "alt-text",
+        "non-text"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "wcag"
+      ]
+    },
+    {
+      "id": "06-02-do-not-rely-on-color-alone",
+      "title": "Do Not Rely on Color Alone",
+      "category": "06-accessibility",
+      "path": "06-accessibility/06-02-do-not-rely-on-color-alone.md",
+      "tags": [
+        "accessibility",
+        "color",
+        "status"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "wcag"
+      ]
+    },
+    {
+      "id": "06-03-contrast-and-legibility",
+      "title": "Contrast and Legibility",
+      "category": "06-accessibility",
+      "path": "06-accessibility/06-03-contrast-and-legibility.md",
+      "tags": [
+        "accessibility",
+        "contrast",
+        "legibility"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "wcag"
+      ]
+    },
+    {
+      "id": "06-04-keyboard-access-and-focus",
+      "title": "Keyboard Access and Focus",
+      "category": "06-accessibility",
+      "path": "06-accessibility/06-04-keyboard-access-and-focus.md",
+      "tags": [
+        "accessibility",
+        "keyboard",
+        "focus"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "wcag",
+        "apg"
+      ]
+    },
+    {
+      "id": "06-05-target-size-and-input-alternatives",
+      "title": "Target Size and Input Alternatives",
+      "category": "06-accessibility",
+      "path": "06-accessibility/06-05-target-size-and-input-alternatives.md",
+      "tags": [
+        "accessibility",
+        "target-size",
+        "motor"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "wcag",
+        "apple_access"
+      ]
+    },
+    {
+      "id": "06-06-responsive-reflow-and-zoom",
+      "title": "Responsive Reflow and Zoom",
+      "category": "06-accessibility",
+      "path": "06-accessibility/06-06-responsive-reflow-and-zoom.md",
+      "tags": [
+        "accessibility",
+        "reflow",
+        "responsive"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "wcag",
+        "sap_table"
+      ]
+    },
+    {
+      "id": "06-07-accessible-forms-and-relationships",
+      "title": "Accessible Forms and Relationships",
+      "category": "06-accessibility",
+      "path": "06-accessibility/06-07-accessible-forms-and-relationships.md",
+      "tags": [
+        "accessibility",
+        "forms",
+        "semantics"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "wcag",
+        "apg"
+      ]
+    },
+    {
+      "id": "06-08-accessible-status-and-dynamic-updates",
+      "title": "Accessible Status and Dynamic Updates",
+      "category": "06-accessibility",
+      "path": "06-accessibility/06-08-accessible-status-and-dynamic-updates.md",
+      "tags": [
+        "accessibility",
+        "status",
+        "dynamic-content"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "wcag"
+      ]
+    },
+    {
+      "id": "07-01-prefer-platform-conventional-interaction",
+      "title": "Prefer Platform-Conventional Interaction",
+      "category": "07-mobile-web-conventions",
+      "path": "07-mobile-web-conventions/07-01-prefer-platform-conventional-interaction.md",
+      "tags": [
+        "mobile",
+        "platform",
+        "conventions"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "apple_nav",
+        "nng_consistency"
+      ]
+    },
+    {
+      "id": "07-02-touch-target-size-and-spacing",
+      "title": "Touch Target Size and Spacing",
+      "category": "07-mobile-web-conventions",
+      "path": "07-mobile-web-conventions/07-02-touch-target-size-and-spacing.md",
+      "tags": [
+        "mobile",
+        "touch",
+        "target-size"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "apple_access",
+        "wcag"
+      ]
+    },
+    {
+      "id": "07-03-top-level-mobile-navigation",
+      "title": "Top-Level Mobile Navigation",
+      "category": "07-mobile-web-conventions",
+      "path": "07-mobile-web-conventions/07-03-top-level-mobile-navigation.md",
+      "tags": [
+        "mobile",
+        "tab-bar",
+        "navigation"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "apple_tabs",
+        "material_nav"
+      ]
+    },
+    {
+      "id": "07-04-responsive-prioritization-not-shrinking",
+      "title": "Responsive Prioritization, Not Shrinking",
+      "category": "07-mobile-web-conventions",
+      "path": "07-mobile-web-conventions/07-04-responsive-prioritization-not-shrinking.md",
+      "tags": [
+        "responsive",
+        "mobile",
+        "priority"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "sap_table",
+        "apple_access"
+      ]
+    },
+    {
+      "id": "07-05-do-not-depend-on-hover",
+      "title": "Do Not Depend on Hover",
+      "category": "07-mobile-web-conventions",
+      "path": "07-mobile-web-conventions/07-05-do-not-depend-on-hover.md",
+      "tags": [
+        "hover",
+        "touch",
+        "responsive"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "wcag",
+        "apple_access"
+      ]
+    },
+    {
+      "id": "07-06-avoid-unnecessary-time-pressure-and-auto-dismiss",
+      "title": "Avoid Unnecessary Time Pressure and Auto-Dismiss",
+      "category": "07-mobile-web-conventions",
+      "path": "07-mobile-web-conventions/07-06-avoid-unnecessary-time-pressure-and-auto-dismiss.md",
+      "tags": [
+        "timing",
+        "auto-dismiss",
+        "accessibility"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "wcag",
+        "apple_access"
+      ]
+    },
+    {
+      "id": "08-01-hidden-primary-actions",
+      "title": "Hidden Primary Actions",
+      "category": "08-ux-antipatterns",
+      "path": "08-ux-antipatterns/08-01-hidden-primary-actions.md",
+      "tags": [
+        "anti-pattern",
+        "hidden-action",
+        "discoverability"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_findability",
+        "nng_errors"
+      ]
+    },
+    {
+      "id": "08-02-ambiguous-calls-to-action",
+      "title": "Ambiguous Calls to Action",
+      "category": "08-ux-antipatterns",
+      "path": "08-ux-antipatterns/08-02-ambiguous-calls-to-action.md",
+      "tags": [
+        "anti-pattern",
+        "cta",
+        "labels"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "nng_links",
+        "gov_check"
+      ]
+    },
+    {
+      "id": "08-03-unnecessary-modal-interruption",
+      "title": "Unnecessary Modal Interruption",
+      "category": "08-ux-antipatterns",
+      "path": "08-ux-antipatterns/08-03-unnecessary-modal-interruption.md",
+      "tags": [
+        "anti-pattern",
+        "modal",
+        "interruption"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "material_dialog",
+        "nng_heuristics"
+      ]
+    },
+    {
+      "id": "08-04-overloaded-choice-and-equal-prominence",
+      "title": "Overloaded Choice and Equal Prominence",
+      "category": "08-ux-antipatterns",
+      "path": "08-ux-antipatterns/08-04-overloaded-choice-and-equal-prominence.md",
+      "tags": [
+        "anti-pattern",
+        "choice-overload",
+        "hierarchy"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "laws_hick",
+        "nng_progressive"
+      ]
+    },
+    {
+      "id": "08-05-preventable-destructive-actions",
+      "title": "Preventable Destructive Actions",
+      "category": "08-ux-antipatterns",
+      "path": "08-ux-antipatterns/08-05-preventable-destructive-actions.md",
+      "tags": [
+        "anti-pattern",
+        "destructive",
+        "undo"
+      ],
+      "evidence_level": "established-ux-guideline",
+      "sources": [
+        "nng_errors",
+        "nng_heuristics"
+      ]
+    },
+    {
+      "id": "08-06-repeated-or-redundant-user-work",
+      "title": "Repeated or Redundant User Work",
+      "category": "08-ux-antipatterns",
+      "path": "08-ux-antipatterns/08-06-repeated-or-redundant-user-work.md",
+      "tags": [
+        "anti-pattern",
+        "redundant-entry",
+        "state"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "gov_questions",
+        "wcag"
+      ]
+    },
+    {
+      "id": "09-01-set-clear-ai-capabilities-and-boundaries",
+      "title": "Set Clear AI Capabilities and Boundaries",
+      "category": "09-human-ai-interaction",
+      "path": "09-human-ai-interaction/09-01-set-clear-ai-capabilities-and-boundaries.md",
+      "tags": [
+        "ai",
+        "capabilities",
+        "expectations"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "hax"
+      ]
+    },
+    {
+      "id": "09-02-communicate-expected-quality-and-uncertainty",
+      "title": "Communicate Expected Quality and Uncertainty",
+      "category": "09-human-ai-interaction",
+      "path": "09-human-ai-interaction/09-02-communicate-expected-quality-and-uncertainty.md",
+      "tags": [
+        "ai",
+        "uncertainty",
+        "confidence"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "hax"
+      ]
+    },
+    {
+      "id": "09-03-time-ai-assistance-to-the-users-context",
+      "title": "Time AI Assistance to the User's Context",
+      "category": "09-human-ai-interaction",
+      "path": "09-human-ai-interaction/09-03-time-ai-assistance-to-the-users-context.md",
+      "tags": [
+        "ai",
+        "proactive",
+        "context"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "hax"
+      ]
+    },
+    {
+      "id": "09-04-match-social-norms-and-mitigate-bias",
+      "title": "Match Social Norms and Mitigate Bias",
+      "category": "09-human-ai-interaction",
+      "path": "09-human-ai-interaction/09-04-match-social-norms-and-mitigate-bias.md",
+      "tags": [
+        "ai",
+        "social-norms",
+        "bias"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "hax",
+        "inclusive"
+      ]
+    },
+    {
+      "id": "09-05-make-ai-easy-to-invoke-and-dismiss",
+      "title": "Make AI Easy to Invoke and Dismiss",
+      "category": "09-human-ai-interaction",
+      "path": "09-human-ai-interaction/09-05-make-ai-easy-to-invoke-and-dismiss.md",
+      "tags": [
+        "ai",
+        "invocation",
+        "dismissal",
+        "control"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "hax"
+      ]
+    },
+    {
+      "id": "09-06-support-efficient-correction-and-recovery",
+      "title": "Support Efficient Correction and Recovery",
+      "category": "09-human-ai-interaction",
+      "path": "09-human-ai-interaction/09-06-support-efficient-correction-and-recovery.md",
+      "tags": [
+        "ai",
+        "correction",
+        "recovery"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "hax"
+      ]
+    },
+    {
+      "id": "09-07-scope-ai-behavior-when-unsure",
+      "title": "Scope AI Behavior When Unsure",
+      "category": "09-human-ai-interaction",
+      "path": "09-human-ai-interaction/09-07-scope-ai-behavior-when-unsure.md",
+      "tags": [
+        "ai",
+        "uncertainty",
+        "clarification"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "hax"
+      ]
+    },
+    {
+      "id": "09-08-explain-ai-decisions-when-explanation-helps-action",
+      "title": "Explain AI Decisions When Explanation Helps Action",
+      "category": "09-human-ai-interaction",
+      "path": "09-human-ai-interaction/09-08-explain-ai-decisions-when-explanation-helps-action.md",
+      "tags": [
+        "ai",
+        "explainability",
+        "trust"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "hax"
+      ]
+    },
+    {
+      "id": "09-09-memory-personalization-and-adaptation-need-control",
+      "title": "Memory, Personalization, and Adaptation Need Control",
+      "category": "09-human-ai-interaction",
+      "path": "09-human-ai-interaction/09-09-memory-personalization-and-adaptation-need-control.md",
+      "tags": [
+        "ai",
+        "memory",
+        "personalization"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "hax"
+      ]
+    },
+    {
+      "id": "09-10-collect-granular-feedback-and-communicate-consequences",
+      "title": "Collect Granular Feedback and Communicate Consequences",
+      "category": "09-human-ai-interaction",
+      "path": "09-human-ai-interaction/09-10-collect-granular-feedback-and-communicate-consequences.md",
+      "tags": [
+        "ai",
+        "feedback",
+        "learning"
+      ],
+      "evidence_level": "research-backed",
+      "sources": [
+        "hax"
+      ]
+    },
+    {
+      "id": "10-01-choose-the-right-data-container",
+      "title": "Choose the Right Data Container",
+      "category": "10-complex-enterprise-systems",
+      "path": "10-complex-enterprise-systems/10-01-choose-the-right-data-container.md",
+      "tags": [
+        "enterprise",
+        "table",
+        "list",
+        "data-density"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "sap_table",
+        "carbon_table"
+      ]
+    },
+    {
+      "id": "10-02-design-data-density-around-task-frequency",
+      "title": "Design Data Density Around Task Frequency",
+      "category": "10-complex-enterprise-systems",
+      "path": "10-complex-enterprise-systems/10-02-design-data-density-around-task-frequency.md",
+      "tags": [
+        "enterprise",
+        "density",
+        "expert-users"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "sap_table",
+        "carbon_table"
+      ]
+    },
+    {
+      "id": "10-03-advanced-filtering-with-visible-state",
+      "title": "Advanced Filtering with Visible State",
+      "category": "10-complex-enterprise-systems",
+      "path": "10-complex-enterprise-systems/10-03-advanced-filtering-with-visible-state.md",
+      "tags": [
+        "enterprise",
+        "filters",
+        "saved-view"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "sap_filter"
+      ]
+    },
+    {
+      "id": "10-04-bulk-selection-and-batch-actions",
+      "title": "Bulk Selection and Batch Actions",
+      "category": "10-complex-enterprise-systems",
+      "path": "10-complex-enterprise-systems/10-04-bulk-selection-and-batch-actions.md",
+      "tags": [
+        "enterprise",
+        "bulk-actions",
+        "selection"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "carbon_table",
+        "sap_table"
+      ]
+    },
+    {
+      "id": "10-05-list-detail-and-drill-down-workflows",
+      "title": "List-Detail and Drill-Down Workflows",
+      "category": "10-complex-enterprise-systems",
+      "path": "10-complex-enterprise-systems/10-05-list-detail-and-drill-down-workflows.md",
+      "tags": [
+        "enterprise",
+        "list-detail",
+        "drill-down"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "sap_fcl"
+      ]
+    },
+    {
+      "id": "10-06-saved-views-variants-and-personalization",
+      "title": "Saved Views, Variants, and Personalization",
+      "category": "10-complex-enterprise-systems",
+      "path": "10-complex-enterprise-systems/10-06-saved-views-variants-and-personalization.md",
+      "tags": [
+        "enterprise",
+        "saved-view",
+        "personalization"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "sap_filter"
+      ]
+    },
+    {
+      "id": "10-07-combine-analysis-and-action-carefully",
+      "title": "Combine Analysis and Action Carefully",
+      "category": "10-complex-enterprise-systems",
+      "path": "10-complex-enterprise-systems/10-07-combine-analysis-and-action-carefully.md",
+      "tags": [
+        "enterprise",
+        "analytics",
+        "transactional"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "sap_alp",
+        "carbon_dash"
+      ]
+    },
+    {
+      "id": "11-01-choose-dashboard-type-presentation-or-exploration",
+      "title": "Choose Dashboard Type: Presentation or Exploration",
+      "category": "11-dashboards-data-visualization",
+      "path": "11-dashboards-data-visualization/11-01-choose-dashboard-type-presentation-or-exploration.md",
+      "tags": [
+        "dashboard",
+        "presentation",
+        "exploration"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "carbon_dash"
+      ]
+    },
+    {
+      "id": "11-02-prioritize-kpis-and-visual-hierarchy",
+      "title": "Prioritize KPIs and Visual Hierarchy",
+      "category": "11-dashboards-data-visualization",
+      "path": "11-dashboards-data-visualization/11-02-prioritize-kpis-and-visual-hierarchy.md",
+      "tags": [
+        "dashboard",
+        "kpi",
+        "hierarchy"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "carbon_dash",
+        "powerbi"
+      ]
+    },
+    {
+      "id": "11-03-limit-metrics-to-what-supports-the-decision",
+      "title": "Limit Metrics to What Supports the Decision",
+      "category": "11-dashboards-data-visualization",
+      "path": "11-dashboards-data-visualization/11-03-limit-metrics-to-what-supports-the-decision.md",
+      "tags": [
+        "dashboard",
+        "metrics",
+        "clutter"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "carbon_dash",
+        "powerbi"
+      ]
+    },
+    {
+      "id": "11-04-choose-visualizations-by-analytical-task",
+      "title": "Choose Visualizations by Analytical Task",
+      "category": "11-dashboards-data-visualization",
+      "path": "11-dashboards-data-visualization/11-04-choose-visualizations-by-analytical-task.md",
+      "tags": [
+        "data-viz",
+        "chart-choice",
+        "comparison"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "powerbi",
+        "carbon_dash"
+      ]
+    },
+    {
+      "id": "11-05-keep-color-assignments-consistent-and-meaningful",
+      "title": "Keep Color Assignments Consistent and Meaningful",
+      "category": "11-dashboards-data-visualization",
+      "path": "11-dashboards-data-visualization/11-05-keep-color-assignments-consistent-and-meaningful.md",
+      "tags": [
+        "data-viz",
+        "color",
+        "consistency"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "carbon_dash",
+        "wcag"
+      ]
+    },
+    {
+      "id": "11-06-synchronize-linked-charts-and-filters",
+      "title": "Synchronize Linked Charts and Filters",
+      "category": "11-dashboards-data-visualization",
+      "path": "11-dashboards-data-visualization/11-06-synchronize-linked-charts-and-filters.md",
+      "tags": [
+        "dashboard",
+        "linked-charts",
+        "filters"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "carbon_dash",
+        "sap_alp"
+      ]
+    },
+    {
+      "id": "11-07-use-annotations-and-context-to-explain-meaning",
+      "title": "Use Annotations and Context to Explain Meaning",
+      "category": "11-dashboards-data-visualization",
+      "path": "11-dashboards-data-visualization/11-07-use-annotations-and-context-to-explain-meaning.md",
+      "tags": [
+        "data-viz",
+        "annotation",
+        "context"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "carbon_dash",
+        "powerbi"
+      ]
+    },
+    {
+      "id": "11-08-design-data-visualization-for-accessibility",
+      "title": "Design Data Visualization for Accessibility",
+      "category": "11-dashboards-data-visualization",
+      "path": "11-dashboards-data-visualization/11-08-design-data-visualization-for-accessibility.md",
+      "tags": [
+        "data-viz",
+        "accessibility",
+        "charts"
+      ],
+      "evidence_level": "official-standard",
+      "sources": [
+        "wcag",
+        "carbon_table_access"
+      ]
+    },
+    {
+      "id": "11-09-preserve-detail-on-demand-without-losing-overview",
+      "title": "Preserve Detail-on-Demand Without Losing Overview",
+      "category": "11-dashboards-data-visualization",
+      "path": "11-dashboards-data-visualization/11-09-preserve-detail-on-demand-without-losing-overview.md",
+      "tags": [
+        "dashboard",
+        "drill-down",
+        "context"
+      ],
+      "evidence_level": "official-guideline",
+      "sources": [
+        "sap_alp",
+        "carbon_dash"
+      ]
+    }
+  ],
+  "evidence_levels": {
+    "official-standard": "Formal standard or normative accessibility guidance used as the strongest evidence type.",
+    "research-backed": "Guidance grounded in published or documented UX research and testing.",
+    "official-guideline": "Official platform, government, or design-system guidance authoritative within its context.",
+    "established-ux-guideline": "Established expert UX guidance from a recognized usability authority.",
+    "secondary-reference": "Secondary synthesis of underlying research, useful as supporting guidance."
+  }
+}

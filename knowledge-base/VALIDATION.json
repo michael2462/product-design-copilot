@@ -1,0 +1,14 @@
+{
+  "markdown_files": 86,
+  "knowledge_units": 82,
+  "em_dash_count": 0,
+  "unit_files_missing_sources": 0,
+  "unit_files_missing_evidence_level": 0,
+  "evidence_level_counts": {
+    "established-ux-guideline": 21,
+    "official-guideline": 27,
+    "secondary-reference": 2,
+    "official-standard": 16,
+    "research-backed": 16
+  }
+}

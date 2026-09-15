@@ -1,0 +1,61 @@
+flowchart TB
+    Client(["User / Client"])
+
+    subgraph FLASK["Flask API - app/api.py"]
+        direction LR
+        Review["POST /review"]
+        Visual["POST /visual-research"]
+        Health["GET /health"]
+    end
+
+    Client -->|"JSON request"| FLASK
+    FLASK -->|"JSON response"| Client
+
+    subgraph LG["LangGraph StateGraph - app/graph/product_design_graph.py"]
+        direction TB
+        IG["input_guardrail"] -->|allowed| AN["analyze_input"]
+        IG -->|rejected| Scope["scope_message"]
+        AN -->|sufficient| RK["retrieve_knowledge"]
+        AN -->|insufficient| CL["clarify_context"]
+        RK --> GR["generate_review"]
+        GR --> OG["output_guardrail"]
+        OG -->|passed| EV["evaluate_answer"]
+        OG -->|"failed / retry"| GR
+        EV -->|"failed / retry"| GR
+        OG -->|"budget spent"| VF["validation_fallback"]
+        EV -->|"budget spent"| VF
+    end
+
+    subgraph N8N["n8n - Visual UX Research workflow"]
+        direction TB
+        WH["POST Webhook"] --> VAL{"Input Valid?"}
+        VAL -->|invalid| RESP["Respond to Webhook"]
+        VAL -->|valid| FETCH["Fetch UX source pages"]
+        FETCH --> EXT["Extract + normalize<br/>visual candidates"]
+        EXT --> HAS{"Has candidates?"}
+        HAS -->|yes| RANK["Rank with OpenAI"]
+        RANK --> BUILD["Build final response"]
+        HAS -->|no| BUILD
+        BUILD --> MAIL["Send Research Email<br/>Gmail"]
+        MAIL --> RESP
+    end
+
+    Review --> IG
+    Visual -->|"httpx POST"| WH
+    RESP -->|"research JSON"| Visual
+
+    subgraph RAG["RAG - ingestion and retrieval"]
+        direction LR
+        KB[("Knowledge base<br/>82 Markdown units")] --> ING["ingest_knowledge_base.py<br/>1 unit = 1 point"]
+        ING --> EMB["OpenAI embeddings<br/>text-embedding-3-small 1536-d"]
+        EMB --> QD[("Qdrant<br/>product_design_knowledge")]
+        QD --> MF["Metadata filter<br/>+ soft rerank"]
+    end
+
+    RK -->|"query"| MF
+    MF -->|"top-5 grounded units"| RK
+
+    classDef store fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
+    classDef ext fill:#fed7aa,stroke:#c2410c,color:#431407
+    class KB,QD store
+    class EMB,RANK,MAIL ext

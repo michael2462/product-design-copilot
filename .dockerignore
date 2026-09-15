@@ -1,0 +1,13 @@
+.env
+.git
+.gitignore
+__pycache__/
+**/__pycache__/
+*.py[cod]
+docs/
+n8n/
+README.md
+Dockerfile
+.dockerignore
+docker-compose.yml
+qdrant_storage/

@@ -1,0 +1,20 @@
+# Local environment variables and secrets
+.env
+*.key
+*_api_key.txt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Local Qdrant data, if bind-mounted into the project
+qdrant_storage/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
