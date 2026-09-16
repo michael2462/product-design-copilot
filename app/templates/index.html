@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product Design Copilot</title>
+<meta name="description" content="Ask about a UX flow or product problem and get a grounded review with real-world visual references.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23090a0d'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23d4ff4a'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="rail topbar__inner">
+    <p class="wordmark">
+      <span class="wordmark__mark">Product&nbsp;Design</span>
+      <span>Copilot</span>
+    </p>
+    <span class="topbar__spacer"></span>
+    <button type="button" id="health" class="health" data-state="checking" title="Re-check status">
+      <span class="health__dot" aria-hidden="true"></span>
+      <span id="health-text">Checking</span>
+    </button>
+  </div>
+</header>
+
+<main class="chat">
+
+  <div class="rail chat__log" id="log" role="log" aria-live="polite" aria-label="Conversation">
+    <section class="welcome" id="welcome">
+      <h1>What are we reviewing today?</h1>
+      <p>
+        Describe a flow, a screen or an interaction. You get a review grounded in product
+        design research, plus real-world examples of how it is handled in practice.
+      </p>
+      <div class="chips" id="examples">
+        <button type="button" class="chip">
+          Our mobile checkout has a 4-step form and users drop off at the payment step. What
+          should we change?
+        </button>
+        <button type="button" class="chip">
+          The empty state of our dashboard confuses new users. How should we design it?
+        </button>
+        <button type="button" class="chip">
+          Our signup asks for too much information upfront. How do we reduce the friction?
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <div class="composer">
+    <div class="rail">
+      <form class="composer__box" id="composer" novalidate>
+        <label for="prompt" class="sr-only">Your question</label>
+        <textarea id="prompt" rows="1" required
+                  placeholder="Ask about a UX flow, screen, interaction, or product problem..."></textarea>
+        <button type="submit" class="send" id="send" aria-label="Send">
+          <span class="send__glyph" aria-hidden="true">&#8593;</span>
+        </button>
+      </form>
+      <p class="composer__hint">
+        <span id="composer-error" class="composer__error" role="alert"></span>
+        <span class="composer__keys">Enter to send &middot; Shift + Enter for a new line</span>
+      </p>
+    </div>
+  </div>
+
+</main>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

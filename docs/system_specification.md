@@ -1,20 +1,35 @@
 # Product Design Copilot — System Specification
 
-**Version:** 1.0 · **Date:** 2026-09-13
+**Version:** 1.1 · **Date:** 2026-09-16
 
 ---
 
 ## 1. Project goal
 
 The Product Design Copilot reviews Product Design and UX problems and answers **only from a
-curated knowledge base**, never from unconstrained model memory. It serves two capabilities:
+curated knowledge base**, never from unconstrained model memory.
 
-1. **Grounded UX review** (`POST /review`) — a LangGraph state machine that guards the input,
-   retrieves relevant knowledge units from Qdrant, generates a review, validates the output
-   against the retrieved sources, and retries when validation fails.
-2. **Visual UX research** (`POST /visual-research`) — a Flask endpoint that delegates to an n8n
-   workflow which fetches trusted UX source pages, extracts visual candidates, ranks them with
-   OpenAI, optionally emails the result via Gmail, and returns structured JSON.
+It is experienced as **one assistant in one conversation**. The user asks a single UX question
+and receives a single combined answer containing:
+
+1. a **grounded UX review** — what seems problematic, why it matters, and what to improve,
+   citing the knowledge units it used;
+2. the **sources** behind that review;
+3. **visual references** — real-world examples of the recommendation, found automatically;
+4. an optional action to **email** that research.
+
+Behind that single answer the backend uses two endpoints, chained by the frontend without any
+user action:
+
+* `POST /review` runs a LangGraph state machine that guards the input, retrieves relevant
+  knowledge units from Qdrant, generates a review, validates the output against the retrieved
+  sources, and retries when validation fails.
+* `POST /visual-research` is called **automatically** after a completed review. Flask delegates
+  to an n8n workflow that fetches the cited source pages, extracts visual candidates, ranks them
+  with OpenAI, optionally emails the result via Gmail, and returns structured JSON.
+
+These are implementation boundaries, not two user-facing tools: the user never sees, fills in
+or triggers the research inputs.
 
 The design goal throughout is **source grounding**: every claim in a review must be traceable to
 a retrieved knowledge unit, and unsupported answers are blocked or flagged rather than returned
@@ -25,13 +40,15 @@ as fact.
 ## 2. Architecture
 
 ```
-User / Client
+Browser — conversation UI  (app/templates, app/static)
+   |  one turn = POST /review, then automatically POST /visual-research
    |  JSON over HTTP
    v
 Flask API  (app/api.py)
+   |-- GET  /                 --> serves the conversation UI
    |-- GET  /health
-   |-- POST /review           --> LangGraph StateGraph --> Qdrant (RAG)
-   +-- POST /visual-research  --> n8n webhook --> OpenAI ranking --> Gmail
+   |-- POST /review           --> LangGraph StateGraph --> OpenAI + Qdrant (RAG)
+   +-- POST /visual-research  --> n8n webhook --> page fetch --> OpenAI ranking --> Gmail
 ```
 
 See `docs/diagram_architecture.png` (source: `docs/diagram_architecture.mmd`) and
@@ -42,7 +59,8 @@ Component responsibilities:
 
 | Layer | Responsibility |
 |---|---|
-| Flask (`app/api.py`) | HTTP surface, input validation, error mapping, response shaping |
+| Frontend (`app/templates/index.html`, `app/static/app.js`, `app/static/styles.css`) | Conversation UI; chains the review and the research into one turn; derives the research input; renders one combined answer |
+| Flask (`app/api.py`) | HTTP surface, serving the UI, input validation, error mapping, response shaping |
 | LangGraph (`app/graph/product_design_graph.py`) | Orchestration, guardrails, retrieval, generation, evaluation |
 | Retrieval (`app/graph/retrieval_metadata.py`, `scripts/test_retrieval.py`) | Embedding, Qdrant search, metadata filtering and reranking |
 | Ingestion (`scripts/ingest_knowledge_base.py`) | Markdown to payload to embedding to Qdrant point |
@@ -50,7 +68,101 @@ Component responsibilities:
 
 ---
 
-## 3. LangGraph state
+## 3. Product flow
+
+### One conversational turn
+
+```
+user message
+   |
+   v
+POST /review
+   |-- rejected ............ render the scope message        -> turn ends, no research call
+   |-- needs_clarification . render the clarifying question  -> turn ends, no research call
+   +-- completed
+          |  render the review and its source chips
+          |  derive the research input in the browser
+          v
+       POST /visual-research            (automatic - no user action)
+          |
+          v
+       render "See how this is handled in practice" inside the SAME assistant message
+          |
+          v
+       secondary actions: "Email this research" · "View retrieval details"
+```
+
+Visual research is gated on `status == "completed"`: a rejected or clarification turn has no
+recommendation to research, so no request is made.
+
+### Conversation UI
+
+Plain HTML, CSS and JavaScript served by `GET /` — no framework and no build step.
+
+| Element | Behaviour |
+|---|---|
+| Header | Brand plus a status chip that polls `GET /health` every 30 s |
+| Empty state | Welcome text and three example prompts that fill the composer |
+| Composer | Sticky at the bottom; Enter sends, Shift+Enter adds a line; disabled while a turn runs |
+| User message | Right-aligned bubble |
+| Assistant message | Built in place, with progress text: *Reviewing the UX…*, then *Finding relevant visual examples…* |
+| History | Every turn is appended; earlier turns stay visible. Nothing is persisted across page loads |
+
+Each completed assistant message renders, in order:
+
+1. **Review** — the answer text, with its `- ` and `1.` lines rendered as real lists.
+2. **Sources** — one compact chip per retrieved unit (label, title, host), linking to the first
+   URL the unit cites.
+3. **Visual references** — at most five examples, each with a preview image, source title, *why
+   it is relevant*, *takeaway* and links. With no results the section reads *"No strong visual
+   references found for this recommendation."*
+4. **Secondary actions** — see below.
+
+User-visible copy never names Flask, n8n, Qdrant, LangGraph or endpoint paths; the user
+experiences one assistant.
+
+### Deriving the research input
+
+`/review` returns prose rather than a structured issue/principle pair, so the browser derives
+the `/visual-research` body only from what the review states reliably:
+
+| Field | Derived from |
+|---|---|
+| `issue` | the user's own question |
+| `principle` | the `title` of the top-ranked retrieved unit, falling back to `metadata.detected_category` |
+| `source_urls` | every `http(s)` URL found in the retrieved units' `source_url` **and** `source` fields, deduplicated, first six |
+| `email` | omitted — only sent by the email action |
+
+Both `source` and `source_url` may be strings or lists (ingestion derives lists from a unit's
+*Sources* section), and the frontend handles both shapes. If no principle or no URL can be
+derived, **no request is sent** and the neutral no-references message is shown instead of
+invented input. If the research call fails, the review remains on screen with a short note in
+place of the examples.
+
+### Secondary actions
+
+* **Email this research** — reveals an inline address field and re-sends `POST
+  /visual-research` with the stored `issue`, `principle` and `source_urls` plus `email`. The
+  n8n workflow emails as part of a research run, so this deliberately reuses the existing
+  contract rather than adding an endpoint. The result is shown inline: *Sent to …* when
+  `email_sent` is true, otherwise the workflow's `email_reason`.
+* **View retrieval details** — collapsed by default. Shows review status, generation attempts,
+  detected platform and category, filters applied, fallback flag, research status, topic,
+  principle used, reference count, and the full source list with provenance. Diagnostic only;
+  not part of the answer hierarchy.
+
+### Frontend safety
+
+* Every API value is inserted as text (`textContent`), never parsed as HTML.
+* Only `http(s)` values become links, opened with `rel="noopener noreferrer"`.
+* Preview images load with `referrerpolicy="no-referrer"`; a blocked or broken image is
+  replaced by a *preview unavailable* placeholder while the link remains.
+* Requests use `AbortController` timeouts (300 s review, 200 s research) and map transport,
+  timeout and malformed-response failures to plain-language messages.
+
+---
+
+## 4. LangGraph state
 
 `ReviewState` is a `TypedDict` with 20 fields, grouped by concern:
 
@@ -72,7 +184,7 @@ across attempts so the fallback path returns the best answer produced, not merel
 
 ---
 
-## 4. Nodes
+## 5. Nodes
 
 Nine nodes, all defined inside `build_graph(client, qdrant)` so the OpenAI and Qdrant clients are
 caller-owned and importing the module performs no I/O.
@@ -101,7 +213,7 @@ through `read_decision()`, which raises unless every expected field is a real bo
 
 ---
 
-## 5. Conditional edges
+## 6. Conditional edges
 
 Four routers, registered with `add_conditional_edges`:
 
@@ -122,7 +234,7 @@ cannot loop indefinitely.
 
 ---
 
-## 6. Guardrails
+## 7. Guardrails
 
 ### Input guardrail
 
@@ -155,7 +267,7 @@ answer is pinned to 100 so it always outranks an unvalidated candidate.
 
 ---
 
-## 7. RAG architecture
+## 8. RAG architecture
 
 ### Knowledge base
 
@@ -232,11 +344,22 @@ and deliberately **not** the unit's full `text`.
 
 ---
 
-## 8. Flask endpoints
+## 9. Flask endpoints
+
+The frontend is the normal caller of both POST endpoints: `/review` for every user message,
+and `/visual-research` automatically after each completed review (plus once more per email
+action). Both remain ordinary JSON endpoints and can be called directly, which is how the
+automated tests exercise them.
+
+### `GET /`
+
+Serves the conversation UI: `app/templates/index.html`, which loads `app/static/styles.css`
+and `app/static/app.js`. Flask resolves those folders inside the `app` package because the app
+is created with `Flask(__name__)`.
 
 ### `GET /health`
 
-`200 {"status": "ok"}`. Used by the container healthcheck.
+`200 {"status": "ok"}`. Used by the container healthcheck and by the UI status chip.
 
 ### `POST /review`
 
@@ -288,12 +411,17 @@ A `null` email is treated as "not provided"; any other non-string or blank value
 
 ---
 
-## 9. n8n workflow
+## 10. n8n workflow
 
 **Name:** Product Design Copilot - Visual UX Research · **ID:** `KobpzSliwYI4itBS` ·
 **Export:** `n8n/product-design-visual-research.json` (16 nodes, credentials stripped to names)
 
 **Path:** `POST /webhook/product-design-visual-research`, `responseMode: responseNode`.
+
+**Trigger in the product flow:** the workflow is never started by the user directly. The
+conversation UI calls `POST /visual-research` after a completed review, with the issue,
+principle and source URLs derived from that review (section 3), and Flask forwards the body to
+this webhook.
 
 | Stage | Node(s) | Behaviour |
 |---|---|---|
@@ -321,7 +449,7 @@ therefore **never** misreports success and never fails the research response.
 
 ---
 
-## 10. Docker architecture
+## 11. Docker architecture
 
 | Service | Image / build | Notes |
 |---|---|---|
@@ -348,7 +476,7 @@ Two configuration details that are easy to get wrong and are handled explicitly:
 
 ---
 
-## 11. Error handling
+## 12. Error handling
 
 The consistent rule: **fail closed, and never leak internals.**
 
@@ -365,7 +493,7 @@ The consistent rule: **fail closed, and never leak internals.**
 
 ---
 
-## 12. Testing
+## 13. Testing
 
 | Suite | Type | Coverage |
 |---|---|---|
@@ -377,16 +505,28 @@ The consistent rule: **fail closed, and never leak internals.**
 | `scripts/test_metadata_retrieval.py` | live | real retrieval, stops before generation |
 | `scripts/test_retrieval.py`, `scripts/test_rag_answer.py` | CLI + **production modules** | also export `retrieve_units`, `build_context`, `SYSTEM_INSTRUCTION` |
 
-Offline total: **20 tests**, passing on the host and inside the container. The error-path tests
+Offline total: **20 tests**, passing on the host. Inside the compose container 18 pass as-is:
+`test_a_valid_request` and `test_b_valid_request_without_email` assert the **default** webhook
+URL, while compose deliberately sets `N8N_VISUAL_RESEARCH_WEBHOOK_URL` to the
+`host.docker.internal` address. Run with that variable cleared
+(`docker compose exec -e N8N_VISUAL_RESEARCH_WEBHOOK_URL= api python -m unittest ...`) all 20
+pass. This is test isolation, not an application defect: the app correctly uses the configured
+URL. The error-path tests
 patch `httpx.post` rather than injecting a stub runner, so the real error-mapping code is
 exercised, and they assert that planted secret-like strings never reach the response.
 
+**Frontend.** The conversation UI has no committed automated suite. It was verified in headless
+Chrome against both stubbed and real services, covering: a completed turn with automatic
+research, clarification and rejection (asserting zero research calls), a no-results research
+response, the email action, two consecutive turns, and layout at desktop, tablet and phone
+widths. See `docs/SUBMISSION_CHECKLIST.md` for the recorded verification.
+
 ---
 
-## 13. Known limitations
+## 14. Known limitations
 
 1. **Ingestion does not create the Qdrant collection.** It verifies an existing collection and
-   fails otherwise. Creating it is a documented manual step (README, "Start Qdrant").
+   fails otherwise. Creating it is a documented manual step (`docs/RUNBOOK.md`, step F).
 2. **Production code lives in `scripts/test_*.py`.** `app/` imports `retrieve_units`,
    `display_value` and `PROJECT_ROOT` from `scripts/test_retrieval.py`, and `LLM_MODEL`,
    `SYSTEM_INSTRUCTION`, `build_context` from `scripts/test_rag_answer.py`. Functionally correct,
@@ -398,8 +538,23 @@ exercised, and they assert that planted secret-like strings never reach the resp
 5. **n8n error detail is not forwarded.** An n8n `ranking_error` reaches the client as a generic
    `502`; the detail is only in the Flask log and the n8n execution record.
 6. **n8n is not in the compose stack** and must be started and activated separately.
-7. **Single-turn.** No conversation memory; a clarification question cannot be answered in a
-   follow-up turn on the same session.
+7. **No conversation memory.** The UI keeps earlier turns on screen, but every question is sent
+   to `/review` on its own; an answer to a clarification question is treated as a new, unrelated
+   question, and history is lost on reload.
 8. **Metadata category detection covers 3 of 11 categories**, intentionally conservative to avoid
    mis-filtering.
 9. **English-only** knowledge base and prompts.
+10. **The research principle is derived heuristically.** Because `/review` returns prose, the UI
+    uses the top retrieved unit's title as the principle. That unit is the strongest retrieval
+    match, not necessarily the recommendation the user cares most about.
+11. **A full turn is slow.** The review makes several model calls and the research then fetches
+    and ranks pages, so a completed turn typically takes tens of seconds end to end.
+12. **The email action re-runs the research.** The workflow only emails as part of a run, so
+    sending costs a second fetch-and-rank and may return slightly different examples from the
+    ones on screen.
+13. **No automated frontend tests are committed;** the UI was verified manually and in headless
+    Chrome.
+14. **Two offline tests read ambient configuration.** The webhook-URL assertions in
+    `scripts/test_visual_research_api.py` do not isolate `N8N_VISUAL_RESEARCH_WEBHOOK_URL`, so
+    they fail wherever it holds a non-default value (as in the compose container). Patching the
+    variable out of `os.environ` in those tests would remove the dependency.

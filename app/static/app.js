@@ -1,0 +1,706 @@
+/* Product Design Copilot - conversation UI.
+
+   One assistant turn per question: the review and the visual references are fetched back
+   to back and rendered into the same message. Consumes the API exactly as it already
+   exists (GET /health, POST /review, POST /visual-research). No build step, no framework.
+
+   Nothing about the transport, the graph or the research workflow is surfaced to the
+   reader - the user experiences a single assistant. */
+
+(function () {
+  "use strict";
+
+  var REVIEW_TIMEOUT_MS = 300000;
+  var VISUAL_TIMEOUT_MS = 200000;
+  var HEALTH_POLL_MS = 30000;
+  var SOURCE_URL_LIMIT = 6;   /* each URL is another page for the research to fetch */
+  var MAX_EXAMPLES = 5;
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function reducedMotion() {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  /* ------------------------------------------------------------- DOM build */
+
+  /* Everything from the API is inserted as text, never as markup. */
+  function el(tag, opts, children) {
+    var node = document.createElement(tag);
+    opts = opts || {};
+    if (opts.className) { node.className = opts.className; }
+    if (opts.text != null) { node.textContent = String(opts.text); }
+    Object.keys(opts.attrs || {}).forEach(function (name) {
+      node.setAttribute(name, opts.attrs[name]);
+    });
+    (children || []).forEach(function (child) {
+      if (child) { node.appendChild(child); }
+    });
+    return node;
+  }
+
+  /* Knowledge-base fields such as source and source_url are lists (one entry per cited
+     document), while the research workflow sends plain strings. Normalise both. */
+  function toLines(value) {
+    var list = Array.isArray(value) ? value : [value];
+    return list
+      .filter(function (entry) { return typeof entry === "string" || typeof entry === "number"; })
+      .map(function (entry) { return String(entry).trim(); })
+      .filter(function (entry) { return entry !== ""; });
+  }
+
+  function first(value) { return toLines(value)[0] || ""; }
+
+  function isHttpUrl(value) { return /^https?:\/\//i.test(value); }
+
+  /* Only http(s) becomes a link, so a hostile value cannot smuggle in a scheme. */
+  function link(url, label, className) {
+    var href = first(url);
+    if (!isHttpUrl(href)) { return null; }
+    return el("a", {
+      className: className || "link-mono",
+      text: label,
+      attrs: { href: href, target: "_blank", rel: "noopener noreferrer" }
+    });
+  }
+
+  var URL_PATTERN = /https?:\/\/[^\s,;)\]}>"']+/g;
+
+  function extractUrls(value) {
+    return (toLines(value).join("\n").match(URL_PATTERN) || []).map(function (url) {
+      return url.replace(/[.,:;]+$/, "");
+    });
+  }
+
+  function hostOf(url) {
+    try {
+      return new URL(url).hostname.replace(/^www\./, "");
+    } catch (err) {
+      return url;
+    }
+  }
+
+  /* The answer is plain text that uses "- " and "1." lines for lists. Render those as
+     real lists - never as HTML - so long reviews stay readable. */
+  function prose(value) {
+    var box = el("div", { className: "prose" });
+    var para = [];
+    var items = [];
+    var listType = null;
+
+    function flushPara() {
+      if (para.length) { box.appendChild(el("p", { text: para.join(" ") })); para = []; }
+    }
+
+    function flushList() {
+      if (!items.length) { return; }
+      box.appendChild(el(listType === "number" ? "ol" : "ul", { className: "prose-list" },
+        items.map(function (item) { return el("li", { text: item }); })));
+      items = [];
+      listType = null;
+    }
+
+    function pushItem(type, text) {
+      flushPara();
+      if (listType && listType !== type) { flushList(); }
+      listType = type;
+      items.push(text);
+    }
+
+    String(value).split("\n").forEach(function (raw) {
+      var line = raw.trim();
+      if (!line) { flushPara(); flushList(); return; }
+      var bullet = line.match(/^[-*•]\s+(.+)$/);
+      if (bullet) { pushItem("bullet", bullet[1]); return; }
+      var numbered = line.match(/^\d+[.)]\s+(.+)$/);
+      if (numbered) { pushItem("number", numbered[1]); return; }
+      flushList();
+      para.push(line);
+    });
+
+    flushPara();
+    flushList();
+    if (!box.childNodes.length) { box.appendChild(el("p", { text: String(value) })); }
+    return box;
+  }
+
+  function sectionLabel(text) {
+    return el("h3", { className: "section-label", text: text });
+  }
+
+  function note(text, tone) {
+    return el("p", { className: "note " + (tone || ""), text: text });
+  }
+
+  function kvRow(label, value) {
+    var text = toLines(value).join(", ");
+    return el("div", {}, [
+      el("dt", { text: label }),
+      el("dd", { className: text ? "" : "muted", text: text || "not detected" })
+    ]);
+  }
+
+  function itemField(label, value) {
+    var lines = toLines(value);
+    if (!lines.length) { return null; }
+    var body = lines.length > 1
+      ? el("ul", { className: "line-list" }, lines.map(function (line) {
+          return el("li", { text: line });
+        }))
+      : el("p", { text: lines[0] });
+    return el("div", { className: "item__field" }, [
+      el("span", { className: "label", text: label }),
+      body
+    ]);
+  }
+
+  function drawer(summaryText, body) {
+    return el("details", { className: "drawer" }, [
+      el("summary", {}, [el("span", { text: summaryText })]),
+      body
+    ]);
+  }
+
+  /* ----------------------------------------------------------- API client */
+
+  function ApiError(kind, detail) {
+    this.kind = kind;
+    this.detail = detail || "";
+  }
+
+  function postJson(path, body, timeoutMs) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+
+    return fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: controller.signal
+    }).catch(function (err) {
+      throw new ApiError(err && err.name === "AbortError" ? "timeout" : "unreachable");
+    }).then(function (response) {
+      return response.text().then(function (raw) {
+        var data;
+        try {
+          data = JSON.parse(raw);
+        } catch (err) {
+          throw new ApiError("malformed");
+        }
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+          throw new ApiError("malformed");
+        }
+        if (!response.ok) { throw new ApiError("failed", first(data.error)); }
+        return data;
+      });
+    }).then(
+      function (data) { clearTimeout(timer); return data; },
+      function (err) { clearTimeout(timer); throw err; }
+    );
+  }
+
+  /* User-facing wording only: no framework, service or endpoint names. */
+  function failureText(err) {
+    if (!(err instanceof ApiError)) { return "Something went wrong in this page."; }
+    if (err.kind === "unreachable") {
+      return navigator.onLine
+        ? "The copilot is not responding. Check that it is running locally, then try again."
+        : "Your browser reports no network connection.";
+    }
+    if (err.kind === "timeout") {
+      return "That took too long to come back. It may still be finishing - try again in a moment.";
+    }
+    if (err.kind === "malformed") { return "The copilot sent back a response I could not read."; }
+    return err.detail || "The copilot could not complete that request.";
+  }
+
+  /* ---------------------------------------------------------- status chip */
+
+  var healthChip = $("health");
+  var healthText = $("health-text");
+
+  function checkHealth() {
+    healthChip.dataset.state = "checking";
+    healthText.textContent = "Checking";
+    fetch("/health", { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+      .then(function (data) {
+        var ok = data && data.status === "ok";
+        healthChip.dataset.state = ok ? "ok" : "down";
+        healthText.textContent = ok ? "Connected" : "Unavailable";
+      })
+      .catch(function () {
+        healthChip.dataset.state = "down";
+        healthText.textContent = "Offline";
+      });
+  }
+
+  healthChip.addEventListener("click", checkHealth);
+  checkHealth();
+  setInterval(checkHealth, HEALTH_POLL_MS);
+
+  /* ======================================================== conversation */
+
+  var log = $("log");
+  var welcome = $("welcome");
+  var composer = $("composer");
+  var promptInput = $("prompt");
+  var sendButton = $("send");
+  var composerError = $("composer-error");
+
+  var busy = false;
+  var turnCount = 0;
+
+  function autoGrow() {
+    promptInput.style.height = "auto";
+    promptInput.style.height = Math.min(promptInput.scrollHeight, 220) + "px";
+  }
+
+  function setBusy(state) {
+    busy = state;
+    sendButton.disabled = state;
+    sendButton.classList.toggle("is-busy", state);
+    promptInput.readOnly = state;
+  }
+
+  function appendUserMessage(text) {
+    var message = el("article", { className: "msg msg--user" }, [
+      el("div", { className: "bubble" }, [el("p", { text: text })])
+    ]);
+    log.appendChild(message);
+    return message;
+  }
+
+  /* An assistant turn is built up in place: a status line while work is in flight, then
+     the review, then the visual references, then the secondary actions. */
+  function appendAssistantTurn() {
+    var body = el("div", { className: "msg__body" });
+    var message = el("article", { className: "msg msg--assistant" }, [
+      el("div", { className: "msg__mark", attrs: { "aria-hidden": "true" } }),
+      body
+    ]);
+    log.appendChild(message);
+
+    var statusRow = null;
+
+    return {
+      add: function (node) {
+        if (!node) { return; }
+        body.appendChild(node);
+        if (statusRow) { body.appendChild(statusRow); }   /* keep the status last */
+      },
+      status: function (text) {
+        if (!statusRow) {
+          statusRow = el("div", { className: "status" }, [
+            el("span", { className: "status__dot", attrs: { "aria-hidden": "true" } }),
+            el("span", { className: "status__text", text: text })
+          ]);
+        } else {
+          statusRow.lastChild.textContent = text;
+        }
+        body.appendChild(statusRow);
+      },
+      endStatus: function () {
+        if (statusRow) { statusRow.remove(); statusRow = null; }
+      }
+    };
+  }
+
+  /* ------------------------------------------------ review -> visual input */
+
+  function sourceUrls(source) {
+    var found = [];
+    [source.source_url, source.source].forEach(function (value) {
+      extractUrls(value).forEach(function (url) {
+        if (found.indexOf(url) === -1) { found.push(url); }
+      });
+    });
+    return found;
+  }
+
+  /* /review answers in prose, so the research inputs are derived from what the response
+     does state reliably: the question asked, the top-ranked knowledge unit it is grounded
+     in, and the URLs those units cite. Nothing is invented - if the principle or the URLs
+     cannot be determined, the caller skips the research instead. */
+  function deriveResearchInput(review, query) {
+    var sources = Array.isArray(review.sources) ? review.sources : [];
+    var urls = [];
+    sources.forEach(function (source) {
+      sourceUrls(source).forEach(function (url) {
+        if (urls.indexOf(url) === -1) { urls.push(url); }
+      });
+    });
+
+    var principle = "";
+    for (var i = 0; i < sources.length && !principle; i += 1) {
+      principle = first(sources[i].title);
+    }
+    if (!principle) { principle = first(review.metadata && review.metadata.detected_category); }
+
+    if (!query.trim() || !principle || !urls.length) { return null; }
+
+    return {
+      issue: query.trim(),
+      principle: principle,
+      source_urls: urls.slice(0, SOURCE_URL_LIMIT)
+    };
+  }
+
+  /* ------------------------------------------------------------ rendering */
+
+  function renderReview(turn, review) {
+    var status = review.status;
+
+    if (status === "rejected") {
+      turn.add(prose(first(review.message) ||
+        "That is outside what I can review. Ask me about a product design or UX problem."));
+      return;
+    }
+
+    if (status === "needs_clarification") {
+      turn.add(prose(first(review.clarification_question) ||
+        "I need a little more detail before I can review this."));
+      turn.add(note("Answer that and I will review it.", "note--muted"));
+      return;
+    }
+
+    if (review.answer) {
+      turn.add(prose(review.answer));
+    } else {
+      turn.add(note("The review came back empty. Try asking again.", "note--muted"));
+    }
+
+    if (review.clarification_question) {
+      turn.add(note(first(review.clarification_question), "note--muted"));
+    }
+
+    /* Sources stay compact: one chip per cited document, full detail in the drawer. */
+    var sources = Array.isArray(review.sources) ? review.sources : [];
+    if (sources.length) {
+      turn.add(el("div", { className: "sources" }, [
+        sectionLabel("Sources"),
+        el("div", { className: "chips chips--sources" }, sources.map(function (source, i) {
+          var title = first(source.title) || "Knowledge unit " + (i + 1);
+          var url = sourceUrls(source)[0];
+          var label = first(source.label) || "K" + (i + 1);
+          if (!url) {
+            return el("span", { className: "source-chip is-plain" }, [
+              el("span", { className: "source-chip__tag", text: label }),
+              el("span", { text: title })
+            ]);
+          }
+          return el("a", {
+            className: "source-chip",
+            attrs: { href: url, target: "_blank", rel: "noopener noreferrer",
+                     title: title + " - " + hostOf(url) }
+          }, [
+            el("span", { className: "source-chip__tag", text: label }),
+            el("span", { text: title }),
+            el("span", { className: "source-chip__host", text: hostOf(url) })
+          ]);
+        }))
+      ]));
+    }
+  }
+
+  function exampleCard(example, index) {
+    var title = first(example.source_title) || "Reference " + (index + 1);
+    var visual = first(example.visual_url);
+
+    var links = [link(example.source_url, "Source"), link(example.visual_url, "Full image")]
+      .filter(Boolean);
+
+    var body = el("div", { className: "example__body" }, [
+      el("h4", { className: "example__title", text: title }),
+      itemField("Why it is relevant", example.why_relevant),
+      itemField("Takeaway", example.takeaway),
+      links.length ? el("div", { className: "links" }, links) : null
+    ]);
+
+    var media = null;
+    if (isHttpUrl(visual)) {
+      var img = el("img", {
+        attrs: {
+          src: visual,
+          alt: "Visual reference from " + title,
+          loading: "lazy",
+          decoding: "async",
+          referrerpolicy: "no-referrer"
+        }
+      });
+      media = el("div", { className: "example__media" }, [img]);
+      /* Many sites block hotlinking; fall back to the link rather than a broken frame. */
+      img.addEventListener("error", function () {
+        media.classList.add("is-broken");
+        media.textContent = "";
+        media.appendChild(el("span", { className: "empty", text: "preview unavailable" }));
+      });
+    }
+
+    return el("li", { className: "example" }, [media, body]);
+  }
+
+  function renderVisual(turn, research) {
+    var examples = (Array.isArray(research.examples) ? research.examples : [])
+      .slice(0, MAX_EXAMPLES);
+
+    if (!examples.length) {
+      turn.add(el("div", { className: "visuals" }, [
+        sectionLabel("See how this is handled in practice"),
+        note("No strong visual references found for this recommendation.", "note--muted")
+      ]));
+      return;
+    }
+
+    turn.add(el("div", { className: "visuals" }, [
+      sectionLabel("See how this is handled in practice"),
+      el("ul", { className: "examples" }, examples.map(exampleCard))
+    ]));
+  }
+
+  /* ------------------------------------------------------ secondary bits */
+
+  function retrievalDetails(review, research) {
+    var meta = review.metadata || {};
+    var filters = Array.isArray(meta.filters_applied) ? meta.filters_applied : [];
+    var sources = Array.isArray(review.sources) ? review.sources : [];
+
+    var parts = [el("dl", { className: "kv" }, [
+      kvRow("Review status", review.status),
+      kvRow("Generation attempts",
+            review.generation_attempts == null ? "0" : String(review.generation_attempts)),
+      kvRow("Detected platform", meta.detected_platform),
+      kvRow("Detected category", meta.detected_category),
+      kvRow("Filters applied", filters.map(function (f) { return f.field + " = " + f.match; })),
+      kvRow("Fallback used", meta.fallback_used == null ? "" : String(meta.fallback_used))
+    ])];
+
+    if (research) {
+      parts.push(el("dl", { className: "kv" }, [
+        kvRow("Research status", research.status),
+        kvRow("Research topic", research.topic),
+        kvRow("Principle used", research.principle),
+        kvRow("References returned",
+              String((Array.isArray(research.examples) ? research.examples : []).length))
+      ]));
+    }
+
+    if (sources.length) {
+      parts.push(el("ul", { className: "list" }, sources.map(function (source, i) {
+        var meta2 = [];
+        ["category", "evidence_level"].forEach(function (key) {
+          var text = toLines(source[key]).join(", ");
+          if (text) { meta2.push(el("span", { text: key + ": " + text })); }
+        });
+        var urls = sourceUrls(source);
+        return el("li", { className: "item" }, [
+          el("div", { className: "item__top" }, [
+            el("span", { className: "tag", text: first(source.label) || "K" + (i + 1) }),
+            el("h4", { className: "item__title",
+                       text: first(source.title) || "Untitled knowledge unit" })
+          ]),
+          meta2.length ? el("div", { className: "item__meta" }, meta2) : null,
+          itemField("Provenance", source.source),
+          urls.length
+            ? el("div", { className: "links" }, urls.map(function (url) {
+                return link(url, hostOf(url));
+              }))
+            : null
+        ]);
+      })));
+    }
+
+    return drawer("View retrieval details", el("div", { className: "drawer__panel" }, parts));
+  }
+
+  /* Email is a secondary action on a finished answer, revealed only when asked for. */
+  function turnActions(turn, payload, review, research) {
+    turnCount += 1;
+    var inputId = "email-" + turnCount;
+
+    var row = el("div", { className: "turn-actions" });
+    var result = el("div", { className: "turn-result" });
+
+    var box = el("div", { className: "email-inline" }, [
+      el("div", { className: "email-inline__row" }, [
+        el("label", { className: "sr-only", text: "Email address",
+                      attrs: { "for": inputId } }),
+        el("input", { attrs: { type: "email", id: inputId,
+                               placeholder: "you@example.com" } })
+      ])
+    ]);
+    box.hidden = true;
+    var input = box.querySelector("input");
+    var error = el("p", { className: "field-error", attrs: { role: "alert" } });
+    box.appendChild(error);
+
+    var sendIt = el("button", { className: "btn btn--primary btn--small", text: "Send",
+                                attrs: { type: "button" } });
+    var cancel = el("button", { className: "btn btn--ghost btn--small", text: "Cancel",
+                                attrs: { type: "button" } });
+    box.appendChild(el("div", { className: "actions" }, [sendIt, cancel]));
+
+    var toggle = el("button", { className: "btn btn--ghost btn--small",
+                                text: "Email this research", attrs: { type: "button" } });
+
+    toggle.addEventListener("click", function () {
+      box.hidden = !box.hidden;
+      if (!box.hidden) { input.focus(); }
+    });
+
+    cancel.addEventListener("click", function () {
+      box.hidden = true;
+      toggle.focus();
+    });
+
+    function send() {
+      var address = input.value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+        error.textContent = "Enter a valid email address.";
+        input.focus();
+        return;
+      }
+      error.textContent = "";
+      sendIt.disabled = true;
+      cancel.disabled = true;
+      result.textContent = "";
+      result.appendChild(el("div", { className: "status" }, [
+        el("span", { className: "status__dot", attrs: { "aria-hidden": "true" } }),
+        el("span", { className: "status__text", text: "Sending the research..." })
+      ]));
+
+      /* The research is emailed as part of a run, so the stored inputs go back out with
+         the address attached. Same contract, one extra field. */
+      postJson("/visual-research", Object.assign({}, payload, { email: address }),
+               VISUAL_TIMEOUT_MS)
+        .then(function (data) {
+          result.textContent = "";
+          if (data.email_sent) {
+            result.appendChild(note("Sent to " + address + ".", "note--ok"));
+            box.hidden = true;
+          } else {
+            result.appendChild(note(first(data.email_reason) ||
+              "The email could not be sent.", "note--warn"));
+          }
+        })
+        .catch(function (err) {
+          result.textContent = "";
+          result.appendChild(note(failureText(err), "note--warn"));
+        })
+        .then(function () {
+          sendIt.disabled = false;
+          cancel.disabled = false;
+        });
+    }
+
+    sendIt.addEventListener("click", send);
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") { event.preventDefault(); send(); }
+    });
+    input.addEventListener("input", function () { error.textContent = ""; });
+
+    row.appendChild(toggle);
+    row.appendChild(retrievalDetails(review, research));
+
+    turn.add(row);
+    turn.add(box);
+    turn.add(result);
+  }
+
+  /* ---------------------------------------------------------- the exchange */
+
+  function ask(query) {
+    setBusy(true);
+    welcome.hidden = true;
+
+    var userMessage = appendUserMessage(query);
+    userMessage.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth",
+                                 block: "start" });
+
+    var turn = appendAssistantTurn();
+    turn.status("Reviewing the UX…");
+
+    postJson("/review", { query: query }, REVIEW_TIMEOUT_MS)
+      .then(function (review) {
+        turn.endStatus();
+        renderReview(turn, review);
+
+        /* Clarification and rejection end the turn: there is no recommendation to
+           research yet, so no research call is made. */
+        if (review.status !== "completed") { return null; }
+
+        var payload = deriveResearchInput(review, query);
+        if (!payload) {
+          turn.add(el("div", { className: "visuals" }, [
+            sectionLabel("See how this is handled in practice"),
+            note("No strong visual references found for this recommendation.", "note--muted")
+          ]));
+          turnActions(turn, null, review, null);
+          return null;
+        }
+
+        turn.status("Finding relevant visual examples…");
+        return postJson("/visual-research", payload, VISUAL_TIMEOUT_MS)
+          .then(function (research) {
+            turn.endStatus();
+            renderVisual(turn, research);
+            turnActions(turn, payload, review, research);
+          })
+          .catch(function (err) {
+            /* The review still stands on its own; the visuals are additive. */
+            turn.endStatus();
+            turn.add(el("div", { className: "visuals" }, [
+              sectionLabel("See how this is handled in practice"),
+              note(failureText(err), "note--warn")
+            ]));
+            turnActions(turn, payload, review, null);
+          });
+      })
+      .catch(function (err) {
+        turn.endStatus();
+        turn.add(note(failureText(err), "note--warn"));
+      })
+      .then(function () {
+        setBusy(false);
+        if (!reducedMotion()) { promptInput.focus({ preventScroll: true }); }
+      });
+  }
+
+  composer.addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (busy) { return; }
+    var query = promptInput.value.trim();
+    if (!query) {
+      composerError.textContent = "Type a question first.";
+      promptInput.focus();
+      return;
+    }
+    composerError.textContent = "";
+    promptInput.value = "";
+    autoGrow();
+    ask(query);
+  });
+
+  promptInput.addEventListener("input", function () {
+    autoGrow();
+    if (composerError.textContent) { composerError.textContent = ""; }
+  });
+
+  promptInput.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      composer.requestSubmit ? composer.requestSubmit() : sendButton.click();
+    }
+  });
+
+  /* Example prompts on the empty state: fill the composer, let the user send it. */
+  Array.prototype.forEach.call($("examples").querySelectorAll(".chip"), function (chip) {
+    chip.addEventListener("click", function () {
+      promptInput.value = chip.textContent.trim().replace(/\s+/g, " ");
+      autoGrow();
+      promptInput.focus();
+    });
+  });
+
+  autoGrow();
+})();

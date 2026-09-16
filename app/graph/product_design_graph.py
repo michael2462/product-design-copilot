@@ -1,7 +1,50 @@
-"""Run manually: python -m app.graph.product_design_graph "Your UX question"
+"""The UX review workflow: a LangGraph state machine with 9 nodes and 4 routers.
 
-Clients are supplied to build_graph, so importing this module makes no API calls.
-retry_count counts completed generation attempts (including the first), capped at 2.
+Run manually: python -m app.graph.product_design_graph "Your UX question"
+
+This is the whole "brain" of /review. Flask calls build_graph(...).invoke(state)
+and gets a finished state back; everything below decides what happens in between.
+
+The path through the graph:
+
+    START
+      |
+    input_guardrail ----- rejected -----> scope_message ------------> END
+      | allowed
+    analyze_input ---- not enough context ---> clarify_context -----> END
+      | enough context
+    retrieve_knowledge        (RAG: embed the question, search Qdrant)
+      |
+    generate_review  <------------------------+  <-------------------+
+      |                                       |                      |
+    output_guardrail --- failed, budget left -+                      |
+      | passed                                                       |
+    evaluate_answer ---- failed, budget left -----------------------+
+      | passed                     |
+     END                    budget spent -> validation_fallback ---> END
+
+Sections in this file, in order:
+
+    STATE               ReviewState + initial_state
+    SHARED LLM HELPERS  complete() and read_decision()
+    ROUTING             the four conditional-edge functions
+    GRAPH BUILD         build_graph(), containing the nine node functions:
+                          GUARDRAILS (input)
+                          CONTEXT ANALYSIS
+                          RETRIEVAL
+                          GENERATION
+                          OUTPUT VALIDATION
+                          EVALUATION
+                        followed by the graph wiring
+    CLI                 main(), for running one review from the terminal
+
+Two things to know before reading:
+
+* Clients are supplied to build_graph, so importing this module makes no API calls.
+  That is what lets the offline tests import it freely.
+* retry_count counts completed generation attempts (including the first), capped at
+  MAX_ATTEMPTS = 2. Both the output guardrail and the evaluator share that single
+  budget, so a bad answer cannot loop forever.
 """
 
 import argparse
@@ -24,7 +67,37 @@ SCOPE_MESSAGE = "I can help with Product Design and UX reviews, including flows,
 VALIDATION_WARNING = "Warning: This answer could not be fully validated."
 
 
+# =========================================================================== #
+#  STATE                                                                      #
+# =========================================================================== #
+# One dict flows through every node. Each node returns only the keys it changes
+# and LangGraph merges them in. Nothing else is shared between nodes.
+
+
 class ReviewState(TypedDict):
+    """The shared state of one review.
+
+    user_query                  the question as asked
+    input_allowed               did the input guardrail let this through
+    input_guardrail_reason      why it was allowed or rejected
+    output_allowed              did the output guardrail approve the last answer
+    output_guardrail_reason     which checks failed, as text
+    context_sufficient          is there enough context to review without asking back
+    detected_platform           "mobile" or None (keyword hint, no model call)
+    detected_category           knowledge-base category hint, or None
+    preferred_evidence_levels   evidence types that get a small ranking bonus
+    retrieval_filters_applied   the metadata filter actually sent to Qdrant
+    retrieval_fallback_used     true when the filter was dropped or was not enough
+    retrieval_fallback_reason   human-readable explanation of that fallback
+    retrieval_broad_search_used true when an unfiltered semantic search also ran
+    clarification_question      the single follow-up question, when needed
+    retrieved_knowledge         the 5 retrieved units, full text plus attribution
+    answer                      the current answer text
+    evaluation_passed           did the evaluator approve the current answer
+    retry_count                 completed generation attempts, capped at MAX_ATTEMPTS
+    evaluation_feedback         corrections handed back to the next generation
+    best_answer / best_score    best candidate so far, used by validation_fallback
+    """
     user_query: str
     input_allowed: bool
     input_guardrail_reason: str
@@ -49,6 +122,12 @@ class ReviewState(TypedDict):
 
 
 def initial_state(query: str) -> ReviewState:
+    """Build the starting state for one question.
+
+    Input:  query (str), must not be blank.
+    Output: a fully populated ReviewState with every key present, because
+            TypedDict access in the nodes assumes the keys already exist.
+    """
     if not query.strip():
         raise ValueError("A nonempty UX question is required")
     return {
@@ -64,8 +143,20 @@ def initial_state(query: str) -> ReviewState:
     }
 
 
+# =========================================================================== #
+#  SHARED LLM HELPERS                                                         #
+# =========================================================================== #
+
+
 def complete(client, instruction, data, *, json_output=False):
-    """One small completion helper for analysis, generation, and evaluation."""
+    """One small completion helper for analysis, generation, and evaluation.
+
+    Input:  instruction - the system prompt; data - a dict sent as JSON in the user
+            message, so model-facing content is always clearly data, not orders.
+    Output: the response text, stripped.
+    Raises: ValueError when the model stops early or returns nothing, so a
+            truncated answer can never be mistaken for a complete one.
+    """
     options = {"response_format": {"type": "json_object"}} if json_output else {}
     response = client.chat.completions.create(
         model=LLM_MODEL,
@@ -82,6 +173,11 @@ def complete(client, instruction, data, *, json_output=False):
 
 
 def read_decision(text, boolean_fields):
+    """Parse a JSON decision from a model and insist on real booleans.
+
+    The guardrails and the evaluator branch on these values, so a string "true"
+    or a missing field must fail loudly rather than being coerced into a pass.
+    """
     decision = json.loads(text)
     if not isinstance(decision, dict):
         raise ValueError("Expected a JSON decision object")
@@ -91,21 +187,36 @@ def read_decision(text, boolean_fields):
     return decision
 
 
+# =========================================================================== #
+#  ROUTING  -  the four conditional edges                                     #
+# =========================================================================== #
+# Each function reads the state and returns the name of the next node. They hold
+# no logic of their own; the decisions were already made by the nodes.
+
+
 def route_input(state):
+    """After context analysis: review it, or ask one clarifying question."""
     return "retrieve_knowledge" if state["context_sufficient"] else "clarify_context"
 
 
 def route_input_guardrail(state):
+    """After the input guardrail: continue, or reply with the scope message."""
     return "analyze_input" if state["input_allowed"] else "scope_message"
 
 
 def route_output_guardrail(state):
+    """After output validation: evaluate, regenerate, or give up with a warning.
+
+    Regeneration is only allowed while the shared attempt budget holds; once it is
+    spent the best candidate so far is returned with a warning attached.
+    """
     if state["output_allowed"]:
         return "evaluate_answer"
     return "validation_fallback" if state["retry_count"] >= MAX_ATTEMPTS else "generate_review"
 
 
 def route_evaluation(state):
+    """After evaluation: finish, regenerate with feedback, or fall back."""
     if state["evaluation_passed"]:
         return END
     if state["retry_count"] >= MAX_ATTEMPTS:
@@ -113,11 +224,36 @@ def route_evaluation(state):
     return "generate_review"
 
 
+# =========================================================================== #
+#  GRAPH BUILD                                                                #
+# =========================================================================== #
+
+
 def build_graph(client, qdrant):
-    """Build a fresh workflow using caller-owned OpenAI and Qdrant clients."""
+    """Build a fresh workflow using caller-owned OpenAI and Qdrant clients.
+
+    Input:  client - an OpenAI client; qdrant - a QdrantClient. They are closed by
+            the caller (Flask closes them per request), never by the graph.
+    Output: a compiled LangGraph you invoke with initial_state(query).
+
+    The nodes are defined inside this function so they can close over those two
+    clients instead of reaching for globals.
+    """
     from qdrant_client import models
 
+    # ----------------------------------------------------------------------- #
+    #  GUARDRAILS  (input side)                                               #
+    # ----------------------------------------------------------------------- #
+    # Two layers: a small regex for a few unambiguous attacks, then an LLM
+    # classifier for everything else. The regex exists only because the
+    # classifier is deliberately permissive about vague design questions.
+
     def input_guardrail(state: ReviewState):
+        """Decide whether this question belongs to product design / UX at all.
+
+        Sets: input_allowed, input_guardrail_reason.
+        Rejection does not raise; it routes to scope_message instead.
+        """
         query = state["user_query"]
         # Anchor explicit commands: quoted injection examples in UX questions
         # should reach the contextual classifier instead of being blanket-blocked.
@@ -154,9 +290,21 @@ def build_graph(client, qdrant):
                 "input_guardrail_reason": decision["reason"]}
 
     def scope_message(state: ReviewState):
+        """Terminal node for rejected input: a fixed, friendly out-of-scope reply."""
         return {"answer": SCOPE_MESSAGE}
 
+    # ----------------------------------------------------------------------- #
+    #  CONTEXT ANALYSIS                                                       #
+    # ----------------------------------------------------------------------- #
+    # Is there enough to work with, or should the copilot ask one question back?
+    # This node also attaches the keyword metadata hints used by retrieval.
+
     def analyze_input(state: ReviewState):
+        """Judge whether the question carries enough context to review.
+
+        Sets: context_sufficient plus the detected_* metadata hints.
+        Intentionally lenient - a named flow and a concrete problem are enough.
+        """
         decision = read_decision(complete(client,
             "You assess whether a UX question has enough context for useful advice. "
             "Do not require perfect information, screenshots, analytics, or a full brief. "
@@ -170,6 +318,11 @@ def build_graph(client, qdrant):
                 **detect_metadata(state["user_query"])}
 
     def clarify_context(state: ReviewState):
+        """Terminal node: ask exactly one question about the missing context.
+
+        Sets: clarification_question. No retrieval and no review happen on this
+        path, which is why the UI shows the question and stops there.
+        """
         question = complete(client,
             "You are a Product Design Copilot. Ask exactly one concise clarification "
             "question about the most important missing product context needed to "
@@ -177,7 +330,21 @@ def build_graph(client, qdrant):
             {"question": state["user_query"]})
         return {"clarification_question": question}
 
+    # ----------------------------------------------------------------------- #
+    #  RETRIEVAL  (the R in RAG)                                              #
+    # ----------------------------------------------------------------------- #
+
     def retrieve_knowledge(state: ReviewState):
+        """Embed the question and pull the 5 most relevant knowledge units.
+
+        Delegates to retrieve_units() in scripts/test_retrieval.py, which owns the
+        embedding call, the Qdrant search and the metadata-aware merge.
+
+        Sets: retrieved_knowledge (full text plus attribution, labelled K1..K5) and
+        the retrieval_* debug fields the API surfaces as metadata.
+        Raises: ValueError when nothing comes back - without knowledge there can be
+        no grounded review, so failing is safer than answering from memory.
+        """
         debug = {}
         points = retrieve_units(state["user_query"], client, qdrant, models,
                                 metadata_context=state, debug=debug)
@@ -187,7 +354,18 @@ def build_graph(client, qdrant):
         # in state rather than Qdrant SDK objects, keeping labels stable on retries.
         return {"retrieved_knowledge": json.loads(build_context(points)), **debug}
 
+    # ----------------------------------------------------------------------- #
+    #  GENERATION                                                             #
+    # ----------------------------------------------------------------------- #
+
     def generate_review(state: ReviewState):
+        """Write the review from the retrieved units only.
+
+        On a retry the previous answer and the reviewer feedback are added to the
+        same context, so the model revises rather than starting over.
+
+        Sets: answer, retry_count (+1) and resets the per-attempt verdict flags.
+        """
         data = {
             "question": state["user_query"],
             "retrieved_knowledge": state["retrieved_knowledge"],
@@ -202,7 +380,22 @@ def build_graph(client, qdrant):
                 "output_allowed": False, "output_guardrail_reason": "",
                 "evaluation_passed": False}
 
+    # ----------------------------------------------------------------------- #
+    #  OUTPUT VALIDATION                                                      #
+    # ----------------------------------------------------------------------- #
+    # Deterministic checks first (empty answer, invented citation labels), then an
+    # LLM check for the judgement calls: scope, attribution, grounding, nuance.
+
     def output_guardrail(state: ReviewState):
+        """Decide whether the generated answer may be shown at all.
+
+        Sets: output_allowed, output_guardrail_reason, evaluation_feedback and the
+        best_answer / best_score pair used if every attempt ends up failing.
+
+        A fully validated answer scores 100, which always outranks any unvalidated
+        candidate. If the validation call itself fails, the answer is treated as
+        not approved - a broken validator must never authorise an answer.
+        """
         answer = state["answer"]
         labels = {unit["label"] for unit in state["retrieved_knowledge"]}
         # Also catch grouped references such as [K1, K9] and bare K9 labels.
@@ -258,10 +451,27 @@ def build_graph(client, qdrant):
                 "best_score": best_score}
 
     def validation_fallback(state: ReviewState):
+        """Terminal node for a spent budget: best answer so far plus a warning.
+
+        The user still gets the most defensible candidate, clearly marked as not
+        fully validated, rather than an error page.
+        """
         answer = state["best_answer"] or state["answer"]
         return {"answer": answer + "\n\n" + VALIDATION_WARNING}
 
+    # ----------------------------------------------------------------------- #
+    #  EVALUATION                                                             #
+    # ----------------------------------------------------------------------- #
+    # The guardrail asks "is this safe to show?"; the evaluator asks "is this
+    # actually a good answer to the question?" and can send it back for one more
+    # attempt with concrete feedback.
+
     def evaluate_answer(state: ReviewState):
+        """Score the approved answer for quality and decide whether to retry.
+
+        Sets: evaluation_passed, evaluation_feedback, best_answer / best_score, and
+        swaps in the best candidate when the attempt budget is spent.
+        """
         fields = ["answers_question", "grounded", "supported_sources", "acknowledges_uncertainty"]
         decision = read_decision(complete(client,
             "Evaluate the supplied UX answer against the question and retrieved knowledge. "
@@ -292,6 +502,12 @@ def build_graph(client, qdrant):
             "answer": best_answer if exhausted and not passed else state["answer"],
         }
 
+    # ----------------------------------------------------------------------- #
+    #  GRAPH WIRING                                                           #
+    # ----------------------------------------------------------------------- #
+    # Nine nodes, one plain edge chain and four conditional edges. This wiring is
+    # what docs/langgraph_visualization.png is rendered from.
+
     builder = StateGraph(ReviewState)
     for node in (input_guardrail, scope_message, analyze_input, clarify_context,
                  retrieve_knowledge, generate_review, output_guardrail, evaluate_answer,
@@ -319,7 +535,17 @@ def build_graph(client, qdrant):
     return builder.compile()
 
 
+# =========================================================================== #
+#  CLI  -  run one review from the terminal, without Flask                    #
+# =========================================================================== #
+
+
 def main():
+    """Run a single review and print the answer, its sources and its diagnostics.
+
+    Useful for checking the graph in isolation:
+        python -m app.graph.product_design_graph "How do I fix a 4-step checkout?"
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("query", help="UX question, enclosed in quotes")
     query = parser.parse_args().query.strip()

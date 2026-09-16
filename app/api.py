@@ -1,18 +1,56 @@
-"""Local API: python -m app.api (http://127.0.0.1:5000)."""
+"""Flask HTTP API - the only entry point into the system.
+
+Run locally:   python -m app.api        ->  http://127.0.0.1:5000
+
+The routes, and nothing more:
+
+    GET  /                  the browser UI (app/templates/index.html + app/static/)
+    GET  /health            liveness probe, used by the UI status chip and Docker
+    POST /review            {"query": str}
+                            -> the LangGraph UX review
+    POST /visual-research   {"issue", "principle", "source_urls" [, "email"]}
+                            -> proxied to the n8n workflow
+
+Design rules this file follows:
+
+* No business logic. The review lives in app/graph/product_design_graph.py and the
+  visual research lives in the n8n workflow. This module only validates input,
+  calls one of those two, and shapes the JSON response.
+* Clients (OpenAI, Qdrant) are created per request and closed with the request, so
+  a failure inside the graph can never leak a connection.
+* Errors are translated, never forwarded. Provider exceptions can carry API keys or
+  request content, so only the exception type is logged and a short, safe message
+  goes back to the caller (see the error-mapping notes on each route).
+* create_app(review_runner=...) is the test seam: the offline tests inject a fake
+  runner, which is why the whole app is built inside a factory function.
+"""
 
 from contextlib import ExitStack
 import os
 
 import httpx
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template, request
 
 from app.graph.product_design_graph import build_graph, initial_state
 from scripts.test_retrieval import PROJECT_ROOT
 
 
+# --------------------------------------------------------------------------- #
+#  /review  -  LangGraph runner and public response shape                     #
+# --------------------------------------------------------------------------- #
+
+
 def run_review(query):
-    """Request-owned clients are closed even if the existing graph fails."""
+    """Run one UX review through the LangGraph workflow.
+
+    Input:  query (str) - the user question, already stripped and validated.
+    Output: the final LangGraph state dict (see ReviewState in the graph module).
+
+    The OpenAI and Qdrant clients are created here and owned by this request:
+    ExitStack closes both even if the graph raises, so nothing leaks between
+    requests. Request-owned clients are closed even if the existing graph fails.
+    """
     from openai import OpenAI
     from qdrant_client import QdrantClient
 
@@ -25,7 +63,24 @@ def run_review(query):
 
 
 def review_response(state):
-    """Expose a fixed public shape, not the internal graph state."""
+    """Turn the internal graph state into the public /review JSON.
+
+    Input:  state - the full LangGraph state, which also holds private fields such
+            as the complete knowledge text and the evaluator's internal scores.
+    Output: a dict with a fixed shape, always carrying the same keys:
+
+        status                  "completed" | "needs_clarification" | "rejected"
+        answer                  the review text, or None
+        message                 the scope message when rejected, else None
+        clarification_question  the follow-up question, or None
+        sources                 cited units, metadata only - never their text
+        generation_attempts     how many times the answer was generated
+        metadata                detected platform/category, filters, fallback flag
+
+    Deliberately a whitelist rather than the raw state: the retrieved knowledge
+    text and the internal scores must not reach the client. Expose a fixed public
+    shape, not the internal graph state.
+    """
     result = {
         "status": "completed", "answer": None, "message": None,
         "clarification_question": None, "sources": [], "generation_attempts": 0,
@@ -52,12 +107,23 @@ def review_response(state):
     return result
 
 
+# --------------------------------------------------------------------------- #
+#  /visual-research  -  gateway to the n8n workflow                           #
+# --------------------------------------------------------------------------- #
+
+# Defaults for a plain local run. Both are overridable through .env, which is what
+# docker-compose does, since a container cannot reach the host's "localhost".
 VISUAL_RESEARCH_WEBHOOK = "http://localhost:5678/webhook/product-design-visual-research"
 VISUAL_RESEARCH_TIMEOUT = 120.0
 
 
 def visual_research_config():
-    """Read at request time, like QDRANT_URL, so .env changes need no code change."""
+    """Return (webhook_url, timeout_seconds) for the n8n call.
+
+    Read at request time, like QDRANT_URL, so .env changes need no code change and
+    no rebuild in Docker. An unparsable or non-positive timeout falls back to
+    VISUAL_RESEARCH_TIMEOUT instead of failing the request.
+    """
     url = os.getenv("N8N_VISUAL_RESEARCH_WEBHOOK_URL", "").strip() or VISUAL_RESEARCH_WEBHOOK
     try:
         timeout = float(os.getenv("N8N_VISUAL_RESEARCH_TIMEOUT_SECONDS", "").strip())
@@ -67,7 +133,19 @@ def visual_research_config():
 
 
 def visual_research_payload(body):
-    """Return (payload, error). n8n validates again; this keeps bad input off the network."""
+    """Validate the request body and build the exact payload sent to n8n.
+
+    Input:  body - whatever request.get_json(silent=True) produced (may be None).
+    Output: (payload, None) when valid, or (None, "human readable reason").
+
+    Rules: issue and principle are required non-empty strings; source_urls is a
+    non-empty list of non-empty strings; email is optional but must be a non-empty
+    string when present, because a missing key means "do not send email" further
+    down the workflow.
+
+    Return (payload, error). n8n validates again; this keeps bad input off the
+    network.
+    """
     if not isinstance(body, dict):
         return None, "Request body must be a valid JSON object."
     for field in ("issue", "principle"):
@@ -93,15 +171,37 @@ def visual_research_payload(body):
     return payload, None
 
 
+# --------------------------------------------------------------------------- #
+#  Flask application factory                                                  #
+# --------------------------------------------------------------------------- #
+
+
 def create_app(review_runner=None):
+    """Build the Flask app.
+
+    review_runner is the seam the offline tests use: pass a fake callable and no
+    OpenAI, Qdrant or n8n access happens at all. Production passes nothing and
+    gets run_review above.
+
+    Templates resolve to app/templates and static files to app/static, because
+    Flask(__name__) roots itself at the "app" package rather than the repo root.
+    """
     load_dotenv(PROJECT_ROOT / ".env", override=False)
     app = Flask(__name__)
     runner = review_runner if review_runner is not None else run_review
+
+    @app.get("/")
+    def index():
+        """The browser UI; it calls /review and /visual-research like any other client."""
+        return render_template("index.html")
 
     @app.get("/health")
     def health():
         return jsonify(status="ok")
 
+    # ---- POST /review ---------------------------------------------------- #
+    # Input validation first (400 on anything malformed), then the graph, then the
+    # fixed public shape. Any unexpected exception is mapped to a generic 500.
     @app.post("/review")
     def review():
         body = request.get_json(silent=True)
@@ -117,10 +217,20 @@ def create_app(review_runner=None):
         try:
             return jsonify(review_response(runner(query)))
         except Exception as exc:
-            # Raw provider exceptions may contain credentials or request content.
+            # Error mapping: any graph or provider failure becomes a 500 carrying a
+            # fixed message. Raw provider exceptions may contain credentials or
+            # request content, so only the exception class name is logged.
             app.logger.error("Review failed (%s)", type(exc).__name__)
             return jsonify(error="Unable to complete the review. Please try again."), 500
 
+    # ---- POST /visual-research ------------------------------------------- #
+    # Error mapping for this route:
+    #   invalid body           -> 400  (never reaches the network)
+    #   n8n timed out          -> 504
+    #   n8n unreachable        -> 502
+    #   n8n returned non-2xx   -> 502 plus upstream_status
+    #   n8n returned non-JSON  -> 502
+    #   n8n returned JSON      -> passed through untouched, with its status code
     @app.post("/visual-research")
     def visual_research():
         """Thin gateway: the research itself belongs to the n8n workflow, not to Flask."""
