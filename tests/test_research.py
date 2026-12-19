@@ -97,7 +97,7 @@ class ShortlistAndRankTests(unittest.TestCase):
 
     def test_rank_restricts_ids_and_drops_bad_choices(self):
         pool = [candidate(1), candidate(2), candidate(3)]
-        client = FakeOpenAI(visual_selection={"examples": [
+        client = FakeOpenAI(visual_selection={"assessments": [], "examples": [
             {"candidate_id": "visual_2", "why_relevant": "Shows it", "takeaway": "Do it"},
             {"candidate_id": "visual_2", "why_relevant": "again", "takeaway": "dup"},
             {"candidate_id": "visual_3", "why_relevant": " ", "takeaway": "empty why"},
@@ -112,7 +112,7 @@ class ShortlistAndRankTests(unittest.TestCase):
 
     def test_internal_candidate_ids_never_reach_the_reader(self):
         # Seen live: "This image shares the same heading and context as visual_13".
-        client = FakeOpenAI(visual_selection={"examples": [
+        client = FakeOpenAI(visual_selection={"assessments": [], "examples": [
             {"candidate_id": "visual_1",
              "why_relevant": "Same heading as visual_13, with a guest checkout button.",
              "takeaway": "Offer guest checkout (visual_2) before any account step."}]})
@@ -136,7 +136,7 @@ class ShortlistAndRankTests(unittest.TestCase):
 
     def test_near_duplicates_from_one_page_are_dropped(self):
         pool = [candidate(1), candidate(2), candidate(3)]
-        client = FakeOpenAI(visual_selection={"examples": [
+        client = FakeOpenAI(visual_selection={"assessments": [], "examples": [
             {"candidate_id": "visual_1", "title": "Checkout progress indicator with three steps",
              "why_relevant": "Shows steps", "takeaway": "Show progress"},
             {"candidate_id": "visual_2", "title": "Checkout progress indicator, three steps",
@@ -147,6 +147,24 @@ class ShortlistAndRankTests(unittest.TestCase):
         self.assertEqual([title for _, title, _, _ in picked],
                          ["Checkout progress indicator with three steps",
                           "Guest checkout button above sign-in"])
+
+    def test_only_digital_interfaces_are_kept(self):
+        pool = [candidate(1), candidate(2)]
+        client = FakeOpenAI(visual_selection={
+            "assessments": [
+                {"candidate_id": "visual_1", "pictured": "wrong-way road signs",
+                 "depicts": "real_world_analogy"},
+                {"candidate_id": "visual_2", "pictured": "form with an inline ZIP error",
+                 "depicts": "digital_interface"}],
+            "examples": [
+                {"candidate_id": "visual_1", "title": "Wrong-way road sign",
+                 "why_relevant": "Warns drivers", "takeaway": "Make errors visible"},
+                {"candidate_id": "visual_2", "title": "Inline ZIP error",
+                 "why_relevant": "Shows the fix", "takeaway": "Say what format is expected"}]})
+        picked = service.rank(client, "issue", "principle", pool)
+        self.assertEqual([t for _, t, _, _ in picked], ["Inline ZIP error"])
+        schema = client.calls[0][1]["response_format"]["json_schema"]["schema"]
+        self.assertEqual(schema["required"], ["assessments", "examples"])   # classify first
 
     def test_publisher_and_basis(self):
         self.assertEqual(service.publisher("https://www.nngroup.com/articles/x/"),
@@ -160,7 +178,7 @@ class ShortlistAndRankTests(unittest.TestCase):
 
 PAYLOAD ={"issue": "Checkout asks for too much", "principle": "Minimize Unnecessary Input",
            "source_urls": ["https://www.nngroup.com/articles/pd/"]}
-SELECTION = {"examples": [
+SELECTION = {"assessments": [], "examples": [
     {"candidate_id": "visual_1", "why_relevant": "Caption shows staged checkout", "takeaway": "Split it"},
     {"candidate_id": "visual_2", "why_relevant": "Collapsed advanced settings", "takeaway": "Hide extras"}]}
 

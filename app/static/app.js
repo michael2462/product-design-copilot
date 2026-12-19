@@ -37,12 +37,14 @@
                           : "Ask about a UX flow, screen, interaction, or product problem...";
   }
 
+  /* Point metadata, written as quiet sentence-case text rather than badges. */
   var BASIS_LABEL = {
     observed: "Seen in your screenshot",
     reported: "From your description",
-    assumed: "Assumption to verify"
+    assumed: "Assumption \u2014 worth checking"
   };
   var PRIORITY_LABEL = { high: "High priority", medium: "Medium priority", low: "Low priority" };
+  var VISUALS_TITLE = "How others handle it";
   var EXAMPLE_BASIS = {
     caption: "Chosen from the publisher\u2019s caption for this image.",
     description: "Chosen from the publisher\u2019s description of this image.",
@@ -158,7 +160,7 @@
   }
 
   function sectionLabel(text) {
-    return el("h3", { className: "section-label", text: text });
+    return el("h3", { className: "turn-heading", text: text });
   }
 
   function formatSize(bytes) {
@@ -575,22 +577,27 @@
 
   /* ------------------------------------------------------------ rendering */
 
-  /* Citation markers: each K# links to its entry in the turn's source list, which
-     scrolls into view and flashes, and names the unit on hover/focus. */
+  /* Citations are footnote-style superscript numbers (K2 -> 2). Each links to its
+     entry in the turn's source list, which scrolls into view and is highlighted; the
+     source title is announced and shown on hover. */
+  function citeNumber(label) { return String(label).replace(/^K/, ""); }
+
   function citeLinks(labels, ctx) {
     var list = (Array.isArray(labels) ? labels : []).filter(function (label) {
       return typeof label === "string" && label;
     });
     if (!list.length) { return null; }
-    return el("span", { className: "cites" }, list.map(function (label) {
+    var sup = el("sup", { className: "cites" });
+    list.forEach(function (label, i) {
       var source = ctx.byLabel[label];
       var title = source ? first(source.title) : "";
       var anchor = ctx.anchor(label);
+      if (i) { sup.appendChild(document.createTextNode(",")); }
       var marker = el("a", {
         className: "cite",
-        text: label,
+        text: citeNumber(label),
         attrs: { href: "#" + anchor, title: title || label,
-                 "aria-label": "Source " + label + (title ? ": " + title : "") }
+                 "aria-label": "Source " + citeNumber(label) + (title ? ": " + title : "") }
       });
       marker.addEventListener("click", function (event) {
         var target = document.getElementById(anchor);
@@ -602,74 +609,71 @@
         target.classList.add("is-flash");
         target.focus({ preventScroll: true });
       });
-      return marker;
-    }));
+      sup.appendChild(marker);
+    });
+    return sup;
   }
 
-  function findingItem(finding, ctx) {
-    var cites = citeLinks(finding.citations, ctx);
-    var detail = first(finding.detail);
-    var rec = first(finding.recommendation);
-    return el("article", { className: "finding finding--" + (finding.priority || "medium") }, [
-      el("div", { className: "finding__head" }, [
-        el("h4", { className: "finding__title", text: first(finding.title) }),
-        el("p", { className: "finding__meta" }, [
-          el("span", { className: "finding__priority",
-                       text: PRIORITY_LABEL[finding.priority] || "Priority not set" }),
-          BASIS_LABEL[finding.basis]
-            ? el("span", { className: "finding__basis finding__basis--" + finding.basis,
-                           text: BASIS_LABEL[finding.basis] })
-            : null
-        ])
+  /* One point: a heading that carries the meaning, a quiet metadata line, one
+     paragraph, and optional supporting detail behind a disclosure. The evidence basis
+     is shown per point only when points differ (ctx.sharedBasis says otherwise). */
+  function pointItem(point, ctx, headingTag) {
+    var meta = [PRIORITY_LABEL[point.priority],
+                ctx.sharedBasis ? "" : BASIS_LABEL[point.basis]].filter(Boolean);
+    var more = first(point.more);
+    return el("article", { className: "point" + (point.priority === "high" ? " point--high" : "") }, [
+      el(headingTag, { className: "point__heading", text: first(point.heading) }),
+      meta.length ? el("p", { className: "point__meta", text: meta.join(" \u00b7 ") }) : null,
+      el("p", { className: "point__body" }, [
+        document.createTextNode(first(point.body)),
+        citeLinks(point.citations, ctx)
       ]),
-      detail ? el("p", { className: "finding__detail" }, [
-        document.createTextNode(detail + " "), rec ? null : cites
-      ]) : null,
-      rec ? el("p", { className: "finding__rec" }, [
-        el("span", { className: "finding__rec-label", text: "Recommendation" }),
-        el("span", { text: rec + " " }),
-        cites
+      more ? el("details", { className: "point__more" }, [
+        el("summary", { text: "More detail" }),
+        el("p", { text: more })
       ]) : null
     ]);
   }
 
-  /* The structured review: executive summary first, then the key recommendations, then
-     findings grouped under descriptive headings. Progressive: everything a reader needs
-     to act is in the first screen; the detail follows. */
+  /* The review reads like a short article: the summary as the lede, a quiet line on
+     what it is based on, then points. A theme gets its own heading only when it holds
+     two or more points; a single point stands on its own heading. */
   function renderStructured(turn, data, ctx) {
     var r = data.review;
-    var screenshot = !!(data.metadata && data.metadata.screenshot);
     var box = el("div", { className: "review" });
 
-    if (r.summary) { box.appendChild(el("p", { className: "review__summary", text: r.summary })); }
-    if (r.based_on) {
-      box.appendChild(el("p", { className: "review__basis" }, [
-        el("span", { className: "review__basis-label",
-                     text: screenshot ? "Reviewed from your screenshot" : "Assumed context" }),
-        el("span", { text: r.based_on })
-      ]));
-    }
+    var bases = {};
+    (Array.isArray(r.sections) ? r.sections : []).forEach(function (section) {
+      (Array.isArray(section.points) ? section.points : []).forEach(function (p) {
+        bases[p.basis] = true;
+      });
+    });
+    var basisList = Object.keys(bases);
+    ctx.sharedBasis = basisList.length === 1 && BASIS_LABEL[basisList[0]] ? basisList[0] : "";
+    var SHARED_NOTE = {
+      observed: "Every point below is seen in your screenshot.",
+      reported: "Every point below comes from your description.",
+      assumed: "Every point below is an assumption worth checking with your users or data."
+    };
 
-    var recs = Array.isArray(r.key_recommendations) ? r.key_recommendations : [];
-    if (recs.length) {
-      box.appendChild(el("section", { className: "keyrecs" }, [
-        el("h3", { className: "keyrecs__label", text: "Key recommendations" }),
-        el("ol", { className: "keyrecs__list" }, recs.map(function (rec) {
-          return el("li", {}, [el("span", { text: first(rec.text) + " " }),
-                               citeLinks(rec.citations, ctx)]);
-        }))
-      ]));
-    }
+    if (r.summary) { box.appendChild(el("p", { className: "review__lede", text: r.summary })); }
+    var basisLine = [first(r.based_on), SHARED_NOTE[ctx.sharedBasis] || ""].filter(Boolean).join(" ");
+    if (basisLine) { box.appendChild(el("p", { className: "review__basis", text: basisLine })); }
 
     (Array.isArray(r.sections) ? r.sections : []).forEach(function (section) {
-      var findings = Array.isArray(section.findings) ? section.findings : [];
-      if (!findings.length) { return; }
-      box.appendChild(el("section", { className: "group" }, [
-        el("h3", { className: "group__title", text: first(section.title) }),
-        el("div", { className: "group__items" }, findings.map(function (f) {
-          return findingItem(f, ctx);
-        }))
-      ]));
+      var points = Array.isArray(section.points) ? section.points : [];
+      if (!points.length) { return; }
+      var title = first(section.title);
+      if (points.length > 1 && title) {
+        box.appendChild(el("section", { className: "topic" }, [
+          el("h3", { className: "topic__title", text: title })
+        ].concat(points.map(function (p) { return pointItem(p, ctx, "h4"); }))));
+      } else {
+        points.forEach(function (p) {
+          box.appendChild(el("section", { className: "topic topic--single" },
+                             [pointItem(p, ctx, "h3")]));
+        });
+      }
     });
 
     turn.add(box);
@@ -716,29 +720,31 @@
                     "Treat it as a starting point.", "note--warn"));
     }
 
-    /* Sources stay compact: one chip per document the answer cites (every retrieved unit
-       is still listed in the details drawer). Each chip is the target of its K# markers. */
+    /* Footnote-style source list: the documents the answer cites, numbered like the
+       markers in the text. Every retrieved unit is still listed in the details drawer. */
     var split = citedFirst(allSources);
-    var sources = split.cited.length ? split.cited : split.all;
+    var sources = (split.cited.length ? split.cited : split.all).slice().sort(function (a, b) {
+      return (parseInt(citeNumber(first(a.label)), 10) || 0) -
+             (parseInt(citeNumber(first(b.label)), 10) || 0);
+    });
     if (sources.length) {
       turn.add(el("div", { className: "sources" }, [
-        sectionLabel("Sources"),
-        el("div", { className: "chips chips--sources" }, sources.map(function (source, i) {
+        el("h3", { className: "sources__title", text: "Sources" }),
+        el("ol", { className: "sources__list" }, sources.map(function (source, i) {
           var title = first(source.title) || "Knowledge unit " + (i + 1);
           var url = sourceUrls(source)[0];
           var label = first(source.label) || "K" + (i + 1);
-          var parts = [el("span", { className: "source-chip__tag", text: label }),
-                       el("span", { className: "source-chip__title", text: title })];
-          if (!url) {
-            return el("span", { className: "source-chip is-plain",
-                                attrs: { id: ctx.anchor(label), tabindex: "-1" } }, parts);
-          }
-          parts.push(el("span", { className: "source-chip__host", text: hostOf(url) }));
-          return el("a", {
-            className: "source-chip",
-            attrs: { id: ctx.anchor(label), href: url, target: "_blank",
-                     rel: "noopener noreferrer", title: title + " - " + hostOf(url) }
-          }, parts);
+          var body = url
+            ? el("a", { className: "sources__link",
+                        attrs: { href: url, target: "_blank", rel: "noopener noreferrer" } },
+                 [el("span", { text: title }),
+                  el("span", { className: "sources__host", text: " \u00b7 " + hostOf(url) })])
+            : el("span", { text: title });
+          return el("li", { className: "sources__item",
+                            attrs: { id: ctx.anchor(label), tabindex: "-1" } }, [
+            el("span", { className: "sources__num", text: citeNumber(label) }),
+            body
+          ]);
         }))
       ]));
     }
@@ -820,14 +826,16 @@
 
     if (!examples.length) {
       turn.add(el("div", { className: "visuals" }, [
-        sectionLabel("See how this is handled in practice"),
+        sectionLabel(VISUALS_TITLE),
         note("No strong visual references found for this recommendation.", "note--muted")
       ]));
       return;
     }
 
     turn.add(el("div", { className: "visuals" }, [
-      sectionLabel("See how this is handled in practice"),
+      sectionLabel(VISUALS_TITLE),
+      el("p", { className: "visuals__intro",
+                text: "Real interfaces from the sources this review cites." }),
       el("ul", { className: "examples" + (examples.length === 1 ? " examples--single" : "") },
          examples.map(exampleCard))
     ]));
@@ -1049,7 +1057,7 @@
         var payload = deriveResearchInput(review, query);
         if (!payload) {
           turn.add(el("div", { className: "visuals" }, [
-            sectionLabel("See how this is handled in practice"),
+            sectionLabel(VISUALS_TITLE),
             note("No strong visual references found for this recommendation.", "note--muted")
           ]));
           turnActions(turn, null, review, null);
@@ -1067,7 +1075,7 @@
             /* The review still stands on its own; the visuals are additive. */
             turn.endStatus();
             turn.add(el("div", { className: "visuals" }, [
-              sectionLabel("See how this is handled in practice"),
+              sectionLabel(VISUALS_TITLE),
               note(failureText(err), "note--warn")
             ]));
             turnActions(turn, payload, review, null);

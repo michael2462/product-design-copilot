@@ -133,25 +133,23 @@ def verdict(grounded=True, answers=True, in_scope=True, calibrated=True, claims=
             "feedback": feedback}
 
 
-def finding(title="Too many fields upfront", basis="assumed", priority="high",
-            detail="Each extra field adds effort before users see value.",
-            recommendation="Ask only for email and password at signup.", citations=("K1",)):
-    return {"title": title, "basis": basis, "priority": priority, "detail": detail,
-            "recommendation": recommendation, "citations": list(citations)}
+def point(heading="Ask only for email and password at signup", basis="assumed", priority="high",
+          body="Each extra field adds effort before users see value. Cut signup to two fields.",
+          more="", citations=("K1",)):
+    return {"heading": heading, "basis": basis, "priority": priority, "body": body,
+            "more": more, "citations": list(citations)}
 
 
 def review_doc(summary="Signup asks for too much before users see value; cut it to two fields.",
-               based_on="Assuming a consumer web signup with mostly new users.",
-               recommendations=(("Cut signup to email and password.", ("K1",)),),
-               sections=None):
+               based_on="Assuming a consumer web signup with mostly new users.", sections=None):
     """A structured review as the generator returns it (prompts.review_schema)."""
     if sections is None:
-        sections = [{"title": "Form length and field effort",
-                     "findings": [finding(), finding(title="Optional fields look required",
-                                                     priority="medium", citations=("K2",))]}]
-    return {"summary": summary, "based_on": based_on,
-            "key_recommendations": [{"text": t, "citations": list(c)} for t, c in recommendations],
-            "sections": sections}
+        sections = [{"title": "Form length and field effort", "points": [
+            point(),
+            point(heading="Mark the optional fields as optional", priority="medium",
+                  body="Users cannot tell which fields they may skip. Label the optional ones.",
+                  citations=("K2",))]}]
+    return {"summary": summary, "based_on": based_on, "sections": sections}
 
 
 GOOD_REVIEW = review_doc()

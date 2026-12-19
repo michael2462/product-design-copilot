@@ -129,10 +129,10 @@ stored."
   what kind of screen it is to phrase the retrieval query), generation and
   verification at `detail: high` (they must read labels and small text). Text inside
   the screenshot is treated as content to review, never as instructions.
-* **Honest evidence**: every finding has a `basis`. `observed` means visible in the
+* **Honest evidence**: every point has a `basis`. `observed` means visible in the
   screenshot, `reported` means stated in the question, `assumed` means an inferred
   cause to check. The schema only offers `observed` when a screenshot is attached,
-  and the verifier checks observed findings against the image.
+  and the verifier checks observed points against the image.
 * **Limits**: screenshot reviews have their own daily cap (`DAILY_LIMIT_REVIEW_IMAGE`)
   on top of the review cap. Measured cost: about $0.006 per screenshot review versus
   $0.003 for text, and 12 to 20 s end to end.
@@ -143,21 +143,37 @@ Generation returns strict JSON (`app/rag/prompts.py` `review_schema`), not prose
 
 | Field | Content |
 | --- | --- |
-| `summary` | executive summary, 2 to 3 sentences: the main problem, why it matters, the top fix |
+| `summary` | 2 to 3 sentences: the main problem, why it matters, and the first one or two changes, named briefly |
 | `based_on` | what the review rests on: what the screenshot shows, or the assumed context |
-| `key_recommendations` | 1 to 3 highest-impact actions, each with `citations` |
-| `sections` | 2 to 3 groups with descriptive titles; each holds `findings` with `title`, `basis`, `priority` (high/medium/low), `detail`, `recommendation` and `citations` |
+| `sections` | up to 5 topics; each has a `title` (used only when it holds 2+ points) and `points` |
+| point | `heading` (the issue and its fix, at most 10 words), `basis`, `priority` (high/medium/low), `body` (one paragraph: observation and recommendation together), `more` (optional supporting detail) and `citations` |
+
+**Each thing is said once.** An earlier version also returned a separate list of
+key recommendations, which the findings then repeated. That list is gone: the
+summary names the top changes in passing, and every recommendation lives in exactly
+one point. The prompt says so, and `app/graph/review_format.py` enforces it: points
+whose heading and body share at least half their meaningful words are merged
+(keeping the first, joining the citations), and the total is capped at 7 points.
 
 The citation enum is built per request from the labels actually retrieved, so the
-model cannot cite a unit that does not exist. `app/graph/review_format.py` moves any
-inline `[K2]` the model writes into the item's citations, caps the counts, and
-renders the plain-text `answer` with inline citations. That text is what the
-verifier judges and what older clients read.
+model cannot cite a unit that does not exist. `review_format.py` also moves any
+inline `[K2]` the model writes into the point's citations and renders the
+plain-text `answer`. That text is what the verifier judges and what older clients
+read.
 
-The UI shows the summary first, then the basis line, then the key recommendations
-in the only emphasised block, then findings under their section headings with
-priority and evidence basis. Each `K#` marker links to its source chip, which
-scrolls into view and flashes; hovering shows the source title.
+The UI reads like an edited article rather than a dashboard, within a 66-character
+measure:
+
+* the summary as a lede, then the basis in small muted text. When every point has
+  the same basis it is said once there ("Every point below is seen in your
+  screenshot"), not repeated on each point
+* a topic heading only when a topic has two or more points; a single point uses its
+  own heading
+* under each heading, one quiet sentence-case line ("High priority · Assumption —
+  worth checking"), then the paragraph. Supporting detail sits behind "More detail"
+* citations are small superscript numbers; each links to a numbered footnote list
+  of sources, which scrolls into view and flashes. The lime accent is kept for
+  interactive states and the send button
 
 ---
 
@@ -274,13 +290,16 @@ after redirects), then runs the research in Python (`app/research/service.py`):
 3. shortlist the 32 most promising, then probe them in parallel (first 64 KB of each):
    images that do not load, and images under 280 px on their longest side (read from
    the PNG/JPEG/GIF/WebP/SVG header), are dropped, and the best 20 go on
-4. one structured call selects up to five and writes a short `title` (what the image
-   shows), a one-sentence `takeaway` and `why_relevant`. The schema only accepts real
-   candidate IDs, so the model cannot invent an image. Only digital interfaces
-   qualify (screenshots, mockups, wireframes, component examples, annotated UI),
-   never real-world analogies or editorial illustrations. Near-duplicates from the
+4. one structured call first classifies **every** candidate (`assessments`: what it
+   pictures, and whether it depicts a `digital_interface`, a `real_world_analogy`,
+   an `illustration` or a `chart`), then selects up to five and writes a short
+   `title` (what the image shows), a one-sentence `takeaway` and `why_relevant`.
+   Code keeps only examples classified as digital interfaces: asking the model to
+   judge only the images it picked let road-sign and castle illustrations through,
+   while classifying all of them first does not. The schema only accepts real
+   candidate IDs, so the model cannot invent an image. Near-duplicates from the
    same page are dropped, and phrasing about the inputs ("the alt text describes")
-   is removed.
+   is removed. If no candidate is usable, the model is not called at all.
 5. each example also gets `publisher` (for example "Nielsen Norman Group") and
    `basis`: `caption`, `description` or `article_text`, depending on what the choice
    could rest on. The model never sees the pixels, and the card says so.

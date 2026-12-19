@@ -16,8 +16,8 @@ screenshot (a validated data URL, see app/images.py); every model call then rece
     retrieve_knowledge   (embed question + retrieval query, search, fuse -> K1..K5)
       |
     generate_review  <---------------------------+
-      |  (structured review: summary, key        |
-      |   recommendations, grouped findings)     |
+      |  (structured review: summary, basis,     |
+      |   topics of non-repeating points)        |
     verify_answer ----- failed, budget left -----+
       |  (deterministic citation checks,
       |   then 1 model call: grounding, relevance, scope, calibration)
@@ -260,7 +260,7 @@ def build_graph(client, qdrant):
     def generate_review(state: ReviewState):
         """Write the structured review from the retrieved units (and the screenshot);
         on a retry, revise with feedback. The schema only allows the labels actually
-        retrieved, and "observed" findings only when a screenshot is attached."""
+        retrieved, and "observed" points only when a screenshot is attached."""
         units = [{k: u.get(k) for k in ("label", "title", "category", "applies_to",
                                          "evidence_level", "source", "source_url", "text")}
                  for u in state["retrieved_knowledge"]]

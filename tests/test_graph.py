@@ -10,13 +10,12 @@ from app.graph.product_design_graph import (MAX_ATTEMPTS, build_graph, citation_
                                             initial_state)
 from app.rag.prompts import DEFAULT_CLARIFICATION, SCOPE_MESSAGE, VALIDATION_WARNING
 from app.graph.review_format import normalize_review, render_text
-from tests.fakes import (GOOD_REVIEW, FakeOpenAI, FakeQdrant, finding, review_doc, triage,
+from tests.fakes import (GOOD_REVIEW, FakeOpenAI, FakeQdrant, point, review_doc, triage,
                          unit_point, verdict)
 
 UNITS = [unit_point(f"05-0{i}", 0.6 - i * 0.01) for i in range(1, 6)]
 REWRITE_UNITS = [unit_point("03-01", 0.55)] + UNITS[:4]
-UNCITED = review_doc(recommendations=(("Cut fields.", ()),),
-                     sections=[{"title": "Form length", "findings": [finding(citations=())]}])
+UNCITED = review_doc(sections=[{"title": "Form length", "points": [point(citations=())]}])
 IMAGE = "data:image/png;base64,iVBORw0KGgo="
 
 
@@ -122,13 +121,13 @@ class RetryTests(unittest.TestCase):
         state, _ = run(client)
         self.assertEqual(client.names(), ["triage", "ux_review", "ux_review", "verification"])
         self.assertIn("Cite", client.payload(2)["revision_feedback"])
-        self.assertIn("Form length", client.payload(2)["previous_answer"])
+        self.assertIn("Ask only for email and password", client.payload(2)["previous_answer"])
         self.assertTrue(state["validated"])
         self.assertEqual(state["retry_count"], 2)
 
     def test_unknown_label_is_named_in_feedback(self):
-        bad = review_doc(sections=[{"title": "Form length", "findings": [
-            finding(detail="Bad [K9].", citations=("K1",))]}])
+        bad = review_doc(sections=[{"title": "Form length", "points": [
+            point(body="Bad [K9].", citations=("K1",))]}])
         client = FakeOpenAI(triage=triage(), ux_review=[bad, GOOD_REVIEW],
                             verification=verdict())
         run(client)
@@ -186,7 +185,7 @@ class StructuredReviewTests(unittest.TestCase):
         client = FakeOpenAI(triage=triage(), ux_review=GOOD_REVIEW, verification=verdict())
         run(client)
         schema = client.calls[1][1]["response_format"]["json_schema"]["schema"]
-        finding_schema = schema["properties"]["sections"]["items"]["properties"]["findings"]["items"]
+        finding_schema = schema["properties"]["sections"]["items"]["properties"]["points"]["items"]
         self.assertEqual(finding_schema["properties"]["citations"]["items"]["enum"],
                          ["K1", "K2", "K3", "K4", "K5"])
         self.assertEqual(finding_schema["properties"]["basis"]["enum"], ["reported", "assumed"])
@@ -199,12 +198,32 @@ class StructuredReviewTests(unittest.TestCase):
         self.assertTrue(state["validated"])
 
     def test_inline_labels_move_into_citations(self):
-        doc = review_doc(sections=[{"title": "Form length", "findings": [
-            finding(detail="Too many fields [K2].", citations=())]}])
+        doc = review_doc(sections=[{"title": "Form length", "points": [
+            point(body="Too many fields [K2].", citations=())]}])
         client = FakeOpenAI(triage=triage(), ux_review=doc, verification=verdict())
         state, _ = run(client)
-        item = state["review"]["sections"][0]["findings"][0]
-        self.assertEqual((item["detail"], item["citations"]), ("Too many fields.", ["K2"]))
+        item = state["review"]["sections"][0]["points"][0]
+        self.assertEqual((item["body"], item["citations"]), ("Too many fields.", ["K2"]))
+
+    def test_the_same_advice_twice_is_merged(self):
+        # Restating one fix in two places is the redundancy the layout must not show.
+        doc = review_doc(sections=[
+            {"title": "Labels", "points": [point(
+                heading="Persistent labels instead of placeholder text",
+                body="Placeholders vanish while typing. Add persistent labels above each field.",
+                citations=("K1",))]},
+            {"title": "Clarity", "points": [point(
+                heading="Add persistent labels above each field",
+                body="Placeholder text vanishes while typing, so add persistent labels.",
+                citations=("K3",)), point(
+                heading="Explain the ZIP error", body="Say which format the ZIP field expects.",
+                citations=("K2",))]}])
+        client = FakeOpenAI(triage=triage(), ux_review=doc, verification=verdict())
+        state, _ = run(client)
+        points = [p for s in state["review"]["sections"] for p in s["points"]]
+        self.assertEqual([p["heading"] for p in points],
+                         ["Persistent labels instead of placeholder text", "Explain the ZIP error"])
+        self.assertEqual(points[0]["citations"], ["K1", "K3"])   # sources of the merged twin kept
 
 
 class ScreenshotTests(unittest.TestCase):
@@ -217,7 +236,7 @@ class ScreenshotTests(unittest.TestCase):
                          [[(IMAGE, "low")], [(IMAGE, "high")], [(IMAGE, "high")]])
         self.assertTrue(all(client.payload(i)["screenshot_attached"] for i in range(3)))
         schema = client.calls[1][1]["response_format"]["json_schema"]["schema"]
-        bases = schema["properties"]["sections"]["items"]["properties"]["findings"]["items"][
+        bases = schema["properties"]["sections"]["items"]["properties"]["points"]["items"][
             "properties"]["basis"]["enum"]
         self.assertIn("observed", bases)
 

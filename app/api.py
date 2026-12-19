@@ -110,10 +110,9 @@ def review_response(state):
         status                  "completed" | "needs_clarification" | "rejected"
         answer                  the review as plain text with inline [K#] citations, or None
         review                  the same review, structured (added): summary, based_on,
-                                key_recommendations[text, citations], sections[title,
-                                findings[title, basis, priority, detail, recommendation,
-                                citations]]. None unless completed. basis is "observed"
-                                (seen in the screenshot), "reported" or "assumed"
+                                sections[title, points[heading, basis, priority, body,
+                                more, citations]]. None unless completed. basis is
+                                "observed" (seen in the screenshot), "reported" or "assumed"
         message                 the scope message when rejected, else None
         clarification_question  the follow-up question, or None
         sources                 retrieved units, metadata only - never their text.
