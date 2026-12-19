@@ -47,11 +47,13 @@ import sys
 from uuid import NAMESPACE_URL, uuid5
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from app.config import (COLLECTION, EMBEDDING_DIMENSIONS as DIMENSIONS,  # noqa: E402
+                        EMBEDDING_MODEL as MODEL, PROJECT_ROOT)
+
 KB_ROOT = PROJECT_ROOT / "knowledge-base"
-COLLECTION = "product_design_knowledge"
-MODEL = "text-embedding-3-small"
-DIMENSIONS = 1536
 CATEGORIES = (
     "01-ux-heuristics",
     "02-information-architecture-navigation",

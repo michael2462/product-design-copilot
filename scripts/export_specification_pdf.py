@@ -12,7 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from scripts.test_retrieval import PROJECT_ROOT
+from app.config import PROJECT_ROOT
 
 SOURCE = PROJECT_ROOT / "docs" / "system_specification.md"
 OUTPUT = PROJECT_ROOT / "docs" / "system_specification.pdf"

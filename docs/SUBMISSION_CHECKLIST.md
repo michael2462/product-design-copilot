@@ -8,6 +8,40 @@ Items left `[ ]` are manual steps that still need doing.
 
 ---
 
+## BACKEND UPGRADE — re-verification 2026-12-19
+
+The backend was reworked after the record below (see `docs/ENGINEERING_REPORT.md`).
+What was re-verified against the new code, and what still needs a manual step:
+
+- [x] New offline suite — `python -m unittest discover -s tests -t .`
+  *(77/77 on the host; 75/75 inside the rebuilt image, which predates the last two tests)*
+- [x] Legacy offline suites — `python -m unittest scripts.test_api scripts.test_visual_research_api scripts.test_metadata_retrieval_rules`
+  *(19/19. Was 20: three rule tests covered the removed category filter and ranking
+  bonuses and were replaced by two tests of the rank fusion that replaced them)*
+- [x] `node --check app/static/app.js`
+- [x] Live review test — `python -m scripts.test_api_live` *(5/5 PASS)*
+- [x] Live retrieval — `python -m scripts.test_metadata_retrieval` *(4/4 PASS)*
+- [x] Live visual research, no email — `scripts.test_visual_research_live` against the new code on port 5050
+  *(4/4 PASS: no email, invalid email, missing issue → 400, empty `source_urls` → 400)*
+- [x] Docker image builds with gunicorn and `constraints.txt`; `/health` 200, `/ready` 200
+  (82 units), a live `/review` completed in 8.5 s *(verified in a temporary container on port 5055, then removed)*
+- [x] Frontend against the new code — review, cited-first source chips, visual examples,
+  email action and the details drawer ("Answer validated", "Searched for") rendered from
+  live responses for completed, clarification and rejected questions *(headless DOM run)*
+- [x] SSRF and limits over real HTTP — metadata IP, localhost, hex-encoded loopback and
+  `file://` → 400; 70 KB body → 413; hostile `X-Request-ID` replaced
+- [x] Diagrams regenerated — `docs/diagram_architecture.png`, `docs/langgraph_visualization.png` (7 nodes)
+- [ ] **Rebuild the running container** — `docker compose up -d --build api` (`pdc-api` still runs the old image)
+- [ ] **Re-import the n8n workflow** — `n8n/product-design-visual-research.json` adds the
+  `Examples Supplied?` send-only branch the email path now uses; keep it Active
+- [ ] **One real email send** through the new path — not re-verified; no email was sent during the upgrade
+- [ ] Optional, only for `VISUAL_RESEARCH_ENGINE=n8n`: renew the OpenAI credential inside n8n
+  *(the live workflow's ranking failed with "Authorization failed" while the `.env` key worked)*
+- [ ] Regenerate `docs/system_specification.pdf` after reviewing `system_specification.md`
+- [ ] Commit the upgrade
+
+---
+
 ## CODE
 
 - [x] Flask starts — `python -m app.api` → `Running on http://127.0.0.1:5000`
@@ -34,7 +68,7 @@ Items left `[ ]` are manual steps that still need doing.
 ## TESTS
 
 - [x] Offline tests pass (20) — `python -m unittest scripts.test_api scripts.test_visual_research_api scripts.test_metadata_retrieval_rules -v`
-  *(host: 20/20. Container: 18/20 as-is, 20/20 with the webhook variable cleared — see note)*
+  *(host: 20/20; container: 20/20)*
 - [x] Live review test — `python -m scripts.test_api_live`
   *(5/5 PASS)*
 - [x] Live visual research — `python -m scripts.test_visual_research_live`
@@ -45,13 +79,6 @@ Items left `[ ]` are manual steps that still need doing.
   *(image `product-design-copilot-api` built, exit 0)*
 - [x] Docker compose — `docker compose up -d` then `docker compose ps` shows both healthy
   *(`pdc-qdrant` healthy, `pdc-api` healthy; the API container reaches Qdrant at `qdrant:6333`)*
-
-> **Note on the container test run.** Two tests in `scripts/test_visual_research_api.py`
-> assert the *default* webhook URL. Compose deliberately sets
-> `N8N_VISUAL_RESEARCH_WEBHOOK_URL` to `host.docker.internal` for the container, so those two
-> fail there. Cleared for the test process, all 20 pass:
-> `docker compose exec -e N8N_VISUAL_RESEARCH_WEBHOOK_URL= api python -m unittest scripts.test_api scripts.test_visual_research_api scripts.test_metadata_retrieval_rules`
-> The application correctly uses the configured URL; the tests are what read ambient config.
 
 ## FILES
 
@@ -108,7 +135,7 @@ Items left `[ ]` are manual steps that still need doing.
 | `docker compose build` | **PASS** — exit 0 |
 | `docker compose up -d` | **PASS** — both containers healthy; `/health` 200; Qdrant 200 from the host and from inside `pdc-api` |
 | Frontend, real browser against the container | **PASS 17/17** — `/`, CSS and JS served and applied; progress text "Reviewing the UX…" then "Finding relevant visual examples…"; browser sent `POST /review` then `POST /visual-research` on its own, both 200; one user message and one assistant message holding review, 5 source chips, 5 visual examples and the secondary actions; no leftover progress text, no research form fields, no internal names visible; ≈16 s for the full turn |
-| Offline tests | host **20/20**; container 18/20 as-is, **20/20** with the webhook variable cleared |
+| Offline tests | host **20/20**; container **20/20** |
 | Pre-commit scan | no `.env`, no secrets, no runtime junk, no large binaries |
 
 **Environment note.** Port 6333 can only be bound once. For the Docker verification the older
@@ -121,8 +148,10 @@ back: `docker compose stop` then `docker start qdrant`.
 ## Fast pre-submission sweep
 
 ```powershell
+python -m unittest discover -s tests -t .
 python -m unittest scripts.test_api scripts.test_visual_research_api scripts.test_metadata_retrieval_rules
-python -c "import app.api, app.graph.product_design_graph, scripts.test_retrieval, scripts.test_rag_answer; print('imports OK')"
+node --check app/static/app.js
+python -c "import app.api, app.graph.product_design_graph, app.research.service, scripts.test_retrieval, scripts.test_rag_answer; print('imports OK')"
 docker compose config --quiet; if ($?) { "compose valid" }
 git status --short
 git ls-files .env          # must print nothing

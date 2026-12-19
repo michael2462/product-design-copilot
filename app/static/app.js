@@ -132,12 +132,14 @@
     return el("p", { className: "note " + (tone || ""), text: text });
   }
 
-  function kvRow(label, value) {
-    var text = toLines(value).join(", ");
-    return el("div", {}, [
-      el("dt", { text: label }),
-      el("dd", { className: text ? "" : "muted", text: text || "not detected" })
-    ]);
+  /* asLines: one value per line, for values that contain commas themselves. */
+  function kvRow(label, value, asLines) {
+    var lines = toLines(value);
+    var text = lines.join(", ");
+    var dd = asLines && lines.length > 1
+      ? el("dd", {}, lines.map(function (line) { return el("div", { text: line }); }))
+      : el("dd", { className: text ? "" : "muted", text: text || "not detected" });
+    return el("div", {}, [el("dt", { text: label }), dd]);
   }
 
   function itemField(label, value) {
@@ -322,8 +324,18 @@
      does state reliably: the question asked, the top-ranked knowledge unit it is grounded
      in, and the URLs those units cite. Nothing is invented - if the principle or the URLs
      cannot be determined, the caller skips the research instead. */
+  /* Sources the answer actually cites come first. Older API versions have no "cited"
+     flag; then every retrieved source is treated as cited, as before. */
+  function citedFirst(sources) {
+    var anyFlag = sources.some(function (s) { return typeof s.cited === "boolean"; });
+    if (!anyFlag) { return { cited: sources.slice(), all: sources.slice() }; }
+    var cited = sources.filter(function (s) { return s.cited; });
+    var rest = sources.filter(function (s) { return !s.cited; });
+    return { cited: cited, all: cited.concat(rest) };
+  }
+
   function deriveResearchInput(review, query) {
-    var sources = Array.isArray(review.sources) ? review.sources : [];
+    var sources = citedFirst(Array.isArray(review.sources) ? review.sources : []).all;
     var urls = [];
     sources.forEach(function (source) {
       sourceUrls(source).forEach(function (url) {
@@ -374,8 +386,10 @@
       turn.add(note(first(review.clarification_question), "note--muted"));
     }
 
-    /* Sources stay compact: one chip per cited document, full detail in the drawer. */
-    var sources = Array.isArray(review.sources) ? review.sources : [];
+    /* Sources stay compact: one chip per document the answer cites (every retrieved unit
+       is still listed in the details drawer). */
+    var split = citedFirst(Array.isArray(review.sources) ? review.sources : []);
+    var sources = split.cited.length ? split.cited : split.all;
     if (sources.length) {
       turn.add(el("div", { className: "sources" }, [
         sectionLabel("Sources"),
@@ -472,7 +486,9 @@
       kvRow("Detected platform", meta.detected_platform),
       kvRow("Detected category", meta.detected_category),
       kvRow("Filters applied", filters.map(function (f) { return f.field + " = " + f.match; })),
-      kvRow("Fallback used", meta.fallback_used == null ? "" : String(meta.fallback_used))
+      kvRow("Fallback used", meta.fallback_used == null ? "" : String(meta.fallback_used)),
+      kvRow("Answer validated", meta.validated == null ? "" : (meta.validated ? "yes" : "no")),
+      kvRow("Searched for", meta.retrieval_queries, true)
     ])];
 
     if (research) {
@@ -488,6 +504,9 @@
     if (sources.length) {
       parts.push(el("ul", { className: "list" }, sources.map(function (source, i) {
         var meta2 = [];
+        if (typeof source.cited === "boolean") {
+          meta2.push(el("span", { text: source.cited ? "cited in the answer" : "retrieved, not cited" }));
+        }
         ["category", "evidence_level"].forEach(function (key) {
           var text = toLines(source[key]).join(", ");
           if (text) { meta2.push(el("span", { text: key + ": " + text })); }

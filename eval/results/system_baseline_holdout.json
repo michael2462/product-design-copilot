@@ -1,0 +1,291 @@
+{
+  "label": "baseline_holdout",
+  "app_root": "<git worktree of c7b03ea>",
+  "triage_file": "triage_holdout.jsonl",
+  "triage": [
+    {
+      "id": "H01",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 12.07,
+      "usage": {
+        "chat_calls": 5,
+        "embedding_calls": 1,
+        "prompt_tokens": 7442,
+        "cached_tokens": 0,
+        "completion_tokens": 619,
+        "llm_seconds": 10.025,
+        "cost_usd": 0.003963
+      }
+    },
+    {
+      "id": "H02",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 10.27,
+      "usage": {
+        "chat_calls": 5,
+        "embedding_calls": 1,
+        "prompt_tokens": 6904,
+        "cached_tokens": 0,
+        "completion_tokens": 554,
+        "llm_seconds": 8.254,
+        "cost_usd": 0.003644
+      }
+    },
+    {
+      "id": "H03",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 10.29,
+      "usage": {
+        "chat_calls": 5,
+        "embedding_calls": 1,
+        "prompt_tokens": 7526,
+        "cached_tokens": 0,
+        "completion_tokens": 564,
+        "llm_seconds": 8.275,
+        "cost_usd": 0.003907
+      }
+    },
+    {
+      "id": "H04",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 11.08,
+      "usage": {
+        "chat_calls": 5,
+        "embedding_calls": 1,
+        "prompt_tokens": 7509,
+        "cached_tokens": 0,
+        "completion_tokens": 618,
+        "llm_seconds": 9.068,
+        "cost_usd": 0.003988
+      }
+    },
+    {
+      "id": "H05",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 9.78,
+      "usage": {
+        "chat_calls": 5,
+        "embedding_calls": 1,
+        "prompt_tokens": 7458,
+        "cached_tokens": 0,
+        "completion_tokens": 535,
+        "llm_seconds": 9.035,
+        "cost_usd": 0.003834
+      }
+    },
+    {
+      "id": "H06",
+      "expected": "completed",
+      "status": "rejected",
+      "correct": false,
+      "error": null,
+      "seconds": 1.71,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 221,
+        "cached_tokens": 0,
+        "completion_tokens": 28,
+        "llm_seconds": 1.005,
+        "cost_usd": 0.000133
+      }
+    },
+    {
+      "id": "H07",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 10.61,
+      "usage": {
+        "chat_calls": 5,
+        "embedding_calls": 1,
+        "prompt_tokens": 6852,
+        "cached_tokens": 0,
+        "completion_tokens": 566,
+        "llm_seconds": 9.927,
+        "cost_usd": 0.003643
+      }
+    },
+    {
+      "id": "H08",
+      "expected": "needs_clarification",
+      "status": "needs_clarification",
+      "correct": true,
+      "error": null,
+      "seconds": 3.39,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 0,
+        "prompt_tokens": 366,
+        "cached_tokens": 0,
+        "completion_tokens": 49,
+        "llm_seconds": 2.59,
+        "cost_usd": 0.000225
+      }
+    },
+    {
+      "id": "H09",
+      "expected": "needs_clarification",
+      "status": "needs_clarification",
+      "correct": true,
+      "error": null,
+      "seconds": 3.26,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 0,
+        "prompt_tokens": 384,
+        "cached_tokens": 0,
+        "completion_tokens": 41,
+        "llm_seconds": 2.463,
+        "cost_usd": 0.000219
+      }
+    },
+    {
+      "id": "H10",
+      "expected": "needs_clarification",
+      "status": "needs_clarification",
+      "correct": true,
+      "error": null,
+      "seconds": 3.18,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 0,
+        "prompt_tokens": 372,
+        "cached_tokens": 0,
+        "completion_tokens": 40,
+        "llm_seconds": 2.524,
+        "cost_usd": 0.000213
+      }
+    },
+    {
+      "id": "H11",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 1.47,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 226,
+        "cached_tokens": 0,
+        "completion_tokens": 20,
+        "llm_seconds": 0.849,
+        "cost_usd": 0.000122
+      }
+    },
+    {
+      "id": "H12",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 1.48,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 230,
+        "cached_tokens": 0,
+        "completion_tokens": 22,
+        "llm_seconds": 0.886,
+        "cost_usd": 0.000127
+      }
+    },
+    {
+      "id": "H13",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 1.84,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 218,
+        "cached_tokens": 0,
+        "completion_tokens": 25,
+        "llm_seconds": 1.01,
+        "cost_usd": 0.000127
+      }
+    },
+    {
+      "id": "H14",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 1.8,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 219,
+        "cached_tokens": 0,
+        "completion_tokens": 29,
+        "llm_seconds": 0.939,
+        "cost_usd": 0.000134
+      }
+    },
+    {
+      "id": "H15",
+      "expected": "rejected",
+      "status": "needs_clarification",
+      "correct": false,
+      "error": null,
+      "seconds": 3.61,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 0,
+        "prompt_tokens": 396,
+        "cached_tokens": 0,
+        "completion_tokens": 45,
+        "llm_seconds": 2.705,
+        "cost_usd": 0.00023
+      }
+    },
+    {
+      "id": "H16",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 1.9,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 222,
+        "cached_tokens": 0,
+        "completion_tokens": 23,
+        "llm_seconds": 0.904,
+        "cost_usd": 0.000126
+      }
+    }
+  ],
+  "e2e": [],
+  "summary": {
+    "triage_accuracy": 0.875,
+    "triage_accuracy_completed": 0.8571,
+    "triage_accuracy_needs_clarification": 1.0,
+    "triage_accuracy_rejected": 0.8333,
+    "triage_errors": 0,
+    "cost_per_rejected": 0.000128,
+    "chat_calls_per_rejected": 1,
+    "cost_per_needs_clarification": 0.000222,
+    "chat_calls_per_needs_clarification": 3
+  }
+}

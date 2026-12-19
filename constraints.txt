@@ -1,0 +1,11 @@
+# Exact versions the test suite and the evaluation in docs/ENGINEERING_REPORT.md ran on.
+# requirements.txt keeps compatible ranges; this file makes builds reproducible:
+#   pip install -r requirements.txt -c constraints.txt
+openai==2.48.0
+qdrant-client==1.19.0
+PyYAML==6.0.3
+python-dotenv==1.2.2
+langgraph==1.2.11
+Flask==3.1.3
+httpx==0.28.1
+gunicorn==23.0.0

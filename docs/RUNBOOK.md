@@ -3,7 +3,8 @@
 How to start this project from nothing, on **Windows with PowerShell**.
 
 Follow the steps in order. Steps E, F and G only need to be done once; after that
-your daily start-up is **Docker → n8n → Flask** (step 12 at the bottom).
+your daily start-up is **Docker → (n8n) → Flask** (see "Daily start-up" at the bottom).
+n8n is needed only to email the research.
 
 ---
 
@@ -13,9 +14,10 @@ your daily start-up is **Docker → n8n → Flask** (step 12 at the bottom).
 | --- | --- | --- |
 | Python 3.12 | runs the API, the graph and the scripts | `python --version` |
 | Docker Desktop | runs Qdrant (the vector database) | `docker --version` |
-| n8n (local) | runs the visual-research workflow | `npx n8n --version` |
 | OpenAI API key | embeddings and all model calls | you have it in `.env` |
-| Gmail credential inside n8n | sends the research email | configured in the n8n UI |
+| n8n (local), optional | sends the research email | `npx n8n --version` |
+| Gmail credential inside n8n, optional | the email itself | configured in the n8n UI |
+| Node.js, optional | `node --check` on the UI script, and n8n | `node --version` |
 
 Docker Desktop must be **running**, not just installed (its whale icon should say
 "Docker Desktop is running").
@@ -58,8 +60,11 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 ## C. Install dependencies
 
 ```powershell
-pip install -r requirements.txt
+pip install -r requirements.txt -c constraints.txt
 ```
+
+`constraints.txt` pins the exact versions the tests and evaluation ran on; drop
+`-c constraints.txt` to take newer compatible versions instead.
 
 ---
 
@@ -80,7 +85,10 @@ Fill in:
 | `OPENAI_API_KEY` | yes | your OpenAI key; used for embeddings and every model call |
 | `QDRANT_URL` | no | where Qdrant is; defaults to `http://localhost:6333` |
 | `N8N_VISUAL_RESEARCH_WEBHOOK_URL` | no | the workflow webhook; defaults to `http://localhost:5678/webhook/product-design-visual-research` |
-| `N8N_VISUAL_RESEARCH_TIMEOUT_SECONDS` | no | how long Flask waits for n8n before returning 504; defaults to 120 |
+| `N8N_VISUAL_RESEARCH_TIMEOUT_SECONDS` | no | how long Flask waits for n8n; defaults to 120 |
+
+Every other setting (chat model, timeouts, research engine, source allowlist, rate
+limits) is optional and documented with its default in `.env.example`.
 
 Verify the key is loaded without printing it:
 
@@ -164,11 +172,16 @@ of duplicating. Re-run it whenever you edit `knowledge-base/`.
 python scripts/test_retrieval.py "How can I improve a signup flow?"
 ```
 
-You should see 5 units with similarity scores. If this works, ingestion worked.
+You should see 5 units labelled `K1..K5` with scores, categories and sources. If this
+works, ingestion worked. (This searches with the question alone; the full review
+also searches with a query written by the triage step.)
 
 ---
 
-## I. Start n8n
+## I. Start n8n (only for email)
+
+Skip this step if you do not need "Email this research". Reviews and visual
+references work without n8n.
 
 In its **own terminal** (it keeps running):
 
@@ -181,15 +194,17 @@ Open <http://localhost:5678>.
 First time only:
 
 1. **Import** `n8n/product-design-visual-research.json`
-   (Workflows → ⋯ → Import from File).
+   (Workflows → ⋯ → Import from File). If an older version is already imported,
+   import over it: the `Examples Supplied?` branch that email depends on is new.
 2. **Attach credentials** — the export contains credential *names* only, never
    secrets:
-   * `Rank with OpenAI` → your OpenAI credential
    * `Send Research Email` → your Gmail OAuth2 credential
+   * `Rank with OpenAI` → an OpenAI credential, only needed if you set
+     `VISUAL_RESEARCH_ENGINE=n8n`
 3. **Activate** the workflow with the toggle at the top right.
 
 The workflow **must be Active**. An inactive workflow only answers the test URL, not
-the production webhook that Flask calls, and `/visual-research` will fail.
+the production webhook that Flask calls.
 
 ---
 
@@ -199,10 +214,13 @@ the production webhook that Flask calls, and `/visual-research` will fail.
 python -m app.api
 ```
 
-Expected: `Running on http://127.0.0.1:5000`. Leave this terminal running.
+Expected: `Running on http://127.0.0.1:5000`. Leave this terminal running. This is
+Flask's development server, fine for local use; the Docker image serves the same app
+with gunicorn.
 
 (If you started the API in Docker with `docker compose up -d`, it is already serving
-on port 5000 — do not start a second one.)
+on port 5000 — do not start a second one. After pulling code changes, rebuild it:
+`docker compose up -d --build api`.)
 
 ---
 
@@ -219,9 +237,13 @@ You should see the Product Design Copilot chat screen with a status chip reading
 
 ```powershell
 curl http://127.0.0.1:5000/health
+curl http://127.0.0.1:5000/ready
 ```
 
-Expected: `{"status":"ok"}`
+Expected: `{"status":"ok"}`, then
+`{"checks":{"knowledge_units":82,"openai_key":true,"qdrant":true},"status":"ready"}`.
+`/ready` answers 503 with the failing check when the key is missing, Qdrant is down
+or the collection is empty.
 
 ---
 
@@ -233,8 +255,10 @@ curl -Method POST http://127.0.0.1:5000/review `
   -Body '{"query":"My mobile signup flow has 7 steps and users often abandon it. What should I improve?"}'
 ```
 
-Expect `status: "completed"`, an `answer`, and a `sources` array. It takes roughly
-10–30 seconds, because the graph makes several model calls.
+Expect `status: "completed"`, an `answer`, and a `sources` array. It takes about
+7–9 seconds (three model calls). The response carries an `X-Request-ID` header; the
+Flask terminal prints one JSON line for the request with its duration, model calls,
+tokens and cost.
 
 ---
 
@@ -246,8 +270,9 @@ curl -Method POST http://127.0.0.1:5000/visual-research `
   -Body '{"issue":"Signup asks for too much upfront","principle":"Progressive disclosure","source_urls":["https://www.nngroup.com/articles/progressive-disclosure/"]}'
 ```
 
-Expect `status`, `examples`, `email_sent: false`. Add `"email":"you@example.com"` to
-send a real email.
+Expect `status`, `examples`, `email_sent: false` and
+`email_reason: "No email provided"`. Add `"email":"you@example.com"` to send a real
+email through n8n.
 
 Or just use the UI: ask a question and the visual research runs automatically.
 
@@ -255,10 +280,12 @@ Or just use the UI: ask a question and the visual research runs automatically.
 
 ## O. Run the automated tests
 
-Offline — no API key, no Qdrant, no n8n (**20 tests**):
+Offline — no API key, no Qdrant, no n8n, no network:
 
 ```powershell
-python -m unittest scripts.test_api scripts.test_visual_research_api scripts.test_metadata_retrieval_rules -v
+python -m unittest discover -s tests -t .                       # 77 tests
+python -m unittest scripts.test_api scripts.test_visual_research_api scripts.test_metadata_retrieval_rules   # 19 legacy tests
+node --check app/static/app.js
 ```
 
 Live — needs the real services running:
@@ -266,8 +293,11 @@ Live — needs the real services running:
 ```powershell
 python -m scripts.test_api_live              # real graph: OpenAI + Qdrant
 python -m scripts.test_metadata_retrieval    # real retrieval quality
-python -m scripts.test_visual_research_live  # real Flask -> n8n
+python -m scripts.test_visual_research_live  # real Flask on :5000 -> research (no email unless you pass an address)
 ```
+
+Quality and cost evaluation (real services, a few cents per run): see
+`eval/README.md`.
 
 ---
 
@@ -290,7 +320,7 @@ Use `-v` only if you really want to wipe the knowledge base from Qdrant.
 cd "C:\Users\micha\OneDrive\שולחן העבודה\פיתוח AI\פרוייקט סיום"
 .venv\Scripts\Activate.ps1
 docker compose up -d qdrant     # terminal 1
-npx n8n                         # terminal 2 (leave running, workflow Active)
+npx n8n                         # terminal 2, only for email (leave running, workflow Active)
 python -m app.api               # terminal 3 (leave running)
 # open http://127.0.0.1:5000/
 ```
@@ -320,26 +350,45 @@ The key in `.env` is wrong, expired or has a stray space. Re-paste it. Remember 
 an OS environment variable of the same name **wins** over `.env`.
 
 **OpenAI 429 / quota**
-Billing or rate limit. Wait, or use a key with quota. The review makes several calls,
-so a nearly-empty quota fails midway.
+Billing or rate limit. Wait, or use a key with quota.
+
+**HTTP 429 from the copilot itself**
+The per-IP rate limit (20 reviews and 10 research requests a minute by default).
+The `Retry-After` header says how long to wait. Raise or disable it with
+`RATE_LIMIT_REVIEW_PER_MINUTE` / `RATE_LIMIT_VISUAL_RESEARCH_PER_MINUTE` (`0`
+disables).
+
+**HTTP 413**
+The request body is over 64 KB. A question is limited to 4,000 characters.
 
 **`.env` missing**
 `Copy-Item .env.example .env` and fill in `OPENAI_API_KEY`. Without it, ingestion,
 retrieval and `/review` all stop with a clear error.
 
-**`/visual-research` returns 502**
-n8n is not reachable. Is `npx n8n` running on 5678? Is the workflow **Active**?
-Open <http://localhost:5678> and check the executions list for a red run.
+**`/visual-research` returns 400 "must point to a public address/host"**
+A source URL points at a private, loopback or internal address. That is the SSRF
+protection working; only public http(s) pages can be researched.
 
-**`/visual-research` returns 504**
-The workflow took longer than the timeout. Raise
-`N8N_VISUAL_RESEARCH_TIMEOUT_SECONDS`, or pass fewer `source_urls` — each URL is a
-separate page fetch.
+**`/visual-research` returns 502 with `status: "ranking_error"`**
+The ranking model call failed (key, quota or network). Check the Flask log line for
+the exception type. With `VISUAL_RESEARCH_ENGINE=n8n`, the cause is usually the
+**OpenAI credential inside n8n**, which is separate from `.env` and can go stale on
+its own: open the failed execution in n8n and look at `Rank with OpenAI`.
+
+**`/visual-research` returns 502 or 504 with `VISUAL_RESEARCH_ENGINE=n8n`**
+n8n is not reachable or too slow. Is `npx n8n` running on 5678? Is the workflow
+**Active**? Raise `N8N_VISUAL_RESEARCH_TIMEOUT_SECONDS`, or pass fewer `source_urls`.
 
 **The email never arrives**
-Check the `Send Research Email` node's Gmail credential in n8n (OAuth2 tokens do
-expire), then look at `email_sent` and `email_reason` in the response — the workflow
-reports why. Also check the spam folder.
+Look at `email_reason` in the response first:
+* `Email service unavailable` — n8n is not running, not Active, or failed; check its
+  executions list.
+* `Invalid email address` — the address was rejected before anything was sent.
+* `Sent` but nothing arrived — check the `Send Research Email` node's Gmail
+  credential in n8n (OAuth2 tokens do expire) and the spam folder.
+
+If the workflow runs the whole research instead of only sending, the imported
+workflow is older than the code: re-import `n8n/product-design-visual-research.json`.
 
 **Workflow inactive**
 The webhook path only exists in production mode when the workflow is Active. If you

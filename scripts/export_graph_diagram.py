@@ -9,7 +9,7 @@ import sys
 from unittest.mock import Mock
 
 from app.graph.product_design_graph import build_graph
-from scripts.test_retrieval import PROJECT_ROOT
+from app.config import PROJECT_ROOT
 
 OUTPUT = PROJECT_ROOT / "docs" / "langgraph_visualization.png"
 

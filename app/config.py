@@ -1,0 +1,81 @@
+"""Single source of truth for constants and environment-driven settings.
+
+Before this module existed the same constants (collection name, embedding model,
+vector size) were duplicated across scripts/ingest_knowledge_base.py,
+scripts/test_retrieval.py and scripts/test_rag_answer.py, and app/api.py imported
+PROJECT_ROOT from a file named test_retrieval.py. Everything now reads from here.
+
+Environment values are read when a function is called, not at import, so tests can
+patch os.environ and a .env change needs no code change.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# ---- Knowledge base / vector store (must match what ingestion wrote) -------- #
+COLLECTION = "product_design_knowledge"
+EMBEDDING_MODEL = "text-embedding-3-small"
+EMBEDDING_DIMENSIONS = 1536
+TOP_K = 5             # units handed to the generator
+CANDIDATE_K = 10      # candidates fetched per search query before fusion
+
+# ---- Review workflow ------------------------------------------------------- #
+DEFAULT_CHAT_MODEL = "gpt-4.1-mini"
+MAX_ATTEMPTS = 2      # generation attempts per review, shared by every retry path
+MAX_QUERY_CHARS = 4000
+MAX_BODY_BYTES = 64 * 1024
+
+# ---- Visual research ------------------------------------------------------- #
+DEFAULT_VISUAL_RESEARCH_WEBHOOK = "http://localhost:5678/webhook/product-design-visual-research"
+DEFAULT_VISUAL_RESEARCH_TIMEOUT = 120.0
+MAX_SOURCE_URLS = 6
+MAX_URL_CHARS = 2048
+MAX_TEXT_FIELD_CHARS = 2000
+
+
+def env_str(name, default=""):
+    return os.getenv(name, "").strip() or default
+
+
+def env_float(name, default):
+    """Positive float from the environment, or the default when unset/invalid."""
+    try:
+        value = float(os.getenv(name, "").strip())
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def env_int(name, default, *, minimum=0):
+    try:
+        value = int(os.getenv(name, "").strip())
+    except ValueError:
+        return default
+    return value if value >= minimum else default
+
+
+def chat_model():
+    return env_str("OPENAI_CHAT_MODEL", DEFAULT_CHAT_MODEL)
+
+
+def qdrant_url():
+    return env_str("QDRANT_URL", "http://localhost:6333")
+
+
+def openai_timeout():
+    return env_float("OPENAI_TIMEOUT_SECONDS", 60.0)
+
+
+def visual_research_config():
+    """(webhook_url, timeout_seconds) for the n8n workflow, read per request."""
+    return (env_str("N8N_VISUAL_RESEARCH_WEBHOOK_URL", DEFAULT_VISUAL_RESEARCH_WEBHOOK),
+            env_float("N8N_VISUAL_RESEARCH_TIMEOUT_SECONDS", DEFAULT_VISUAL_RESEARCH_TIMEOUT))
+
+
+def rate_limit(name, default):
+    """Requests per minute per client for one route; 0 disables the limit."""
+    return env_int(f"RATE_LIMIT_{name}_PER_MINUTE", default)

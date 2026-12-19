@@ -65,6 +65,53 @@
       }
     },
     {
+      "id": "examples-supplied",
+      "name": "Examples Supplied?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        220
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "examples-supplied",
+              "leftValue": "={{ Array.isArray($('POST Webhook').first().json.body.examples) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Send-only mode: the app already ran the research and attaches the examples the\n// user saw, so this run only emails them (no page fetching, no OpenAI call).\nconst input = $('Normalize Input').first().json;\nconst supplied = $('POST Webhook').first().json.body.examples;\nconst isHttp = u => typeof u === 'string' && /^https?:\\/\\/[^\\s]+$/i.test(u.trim());\nconst text = (s, n) => typeof s === 'string' ? s.trim().slice(0, n) : '';\nconst examples = [];\nfor (const e of supplied) {\n  if (!e || typeof e !== 'object' || !isHttp(e.source_url) || !isHttp(e.visual_url)) continue;\n  const why = text(e.why_relevant, 600), takeaway = text(e.takeaway, 600);\n  if (!why || !takeaway) continue;\n  examples.push({source_title: text(e.source_title, 200) || e.source_url.trim(), source_url: e.source_url.trim(), visual_url: e.visual_url.trim(), why_relevant: why, takeaway});\n  if (examples.length === 5) break;\n}\nconst base = {topic: input.principle, issue: input.issue, principle: input.principle};\nreturn [{json: {http_status: 200, response: {status: examples.length ? 'completed' : 'no_visual_references', ...base, examples}}}];"
+      },
+      "id": "use-supplied-examples",
+      "name": "Use Supplied Examples",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        840,
+        380
+      ]
+    },
+    {
       "id": "prepare-sources",
       "name": "Prepare Sources",
       "type": "n8n-nodes-base.code",
@@ -367,7 +414,7 @@
       "main": [
         [
           {
-            "node": "Prepare Sources",
+            "node": "Examples Supplied?",
             "type": "main",
             "index": 0
           }
@@ -521,6 +568,35 @@
         [
           {
             "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Examples Supplied?": {
+      "main": [
+        [
+          {
+            "node": "Use Supplied Examples",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Supplied Examples": {
+      "main": [
+        [
+          {
+            "node": "Prepare Email",
             "type": "main",
             "index": 0
           }

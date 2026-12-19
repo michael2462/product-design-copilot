@@ -1,0 +1,159 @@
+"""Safe, cached HTTP fetching for visual research.
+
+* Every URL and every redirect hop passes check_public_url (no internal targets).
+* Bodies are streamed and capped (pages 3 MB, images only probed), with timeouts.
+* Pages are cached in memory for an hour: knowledge-base sources are a fixed set of
+  ~150 articles, so the same page is fetched once, not on every review.
+"""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+import threading
+import time
+from urllib.parse import urljoin
+
+import httpx
+
+from app.security import check_public_url
+
+PAGE_LIMIT_BYTES = 3 * 1024 * 1024
+PAGE_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
+IMAGE_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
+MAX_REDIRECTS = 4
+CACHE_TTL_SECONDS = 3600
+USER_AGENT = "ProductDesignCopilot/2.0 (+visual UX research)"
+
+
+@dataclass
+class Page:
+    url: str              # the URL the caller asked for
+    final_url: str        # after redirects; base for relative links
+    ok: bool
+    status: int | None
+    html: str = ""
+    error: str = ""
+
+
+class TTLCache:
+    def __init__(self, ttl, max_items=512):
+        self.ttl, self.max_items = ttl, max_items
+        self._data: dict = {}
+        self._lock = threading.Lock()
+
+    def get(self, key):
+        with self._lock:
+            item = self._data.get(key)
+            if item and time.monotonic() - item[0] < self.ttl:
+                return item[1]
+            self._data.pop(key, None)
+            return None
+
+    def put(self, key, value):
+        with self._lock:
+            if len(self._data) >= self.max_items:
+                oldest = min(self._data, key=lambda k: self._data[k][0])
+                self._data.pop(oldest, None)
+            self._data[key] = (time.monotonic(), value)
+
+    def clear(self):
+        with self._lock:
+            self._data.clear()
+
+
+PAGE_CACHE = TTLCache(CACHE_TTL_SECONDS)
+
+
+def _request(client, method, url, *, headers=None):
+    """Follow redirects manually so each hop is checked; returns an open response."""
+    for _ in range(MAX_REDIRECTS + 1):
+        safe, reason = check_public_url(url)
+        if reason:
+            raise ValueError(f"blocked URL ({reason})")
+        response = client.send(client.build_request(method, safe, headers=headers), stream=True)
+        if response.is_redirect and response.headers.get("location"):
+            response.close()
+            url = urljoin(safe, response.headers["location"])
+            continue
+        return safe, response
+    raise ValueError("too many redirects")
+
+
+def fetch_page(url, client=None):
+    cached = PAGE_CACHE.get(url)
+    if cached is not None:
+        return cached
+    own = client is None
+    client = client or httpx.Client(timeout=PAGE_TIMEOUT, headers={"User-Agent": USER_AGENT})
+    try:
+        final_url, response = _request(client, "GET", url)
+        try:
+            content_type = response.headers.get("content-type", "")
+            if not response.is_success:
+                page = Page(url, final_url, False, response.status_code, error=f"HTTP {response.status_code}")
+            elif "html" not in content_type.lower():
+                page = Page(url, final_url, False, response.status_code, error="not an HTML page")
+            else:
+                chunks, size = [], 0
+                for chunk in response.iter_bytes():
+                    size += len(chunk)
+                    if size > PAGE_LIMIT_BYTES:
+                        break
+                    chunks.append(chunk)
+                html = b"".join(chunks).decode(response.encoding or "utf-8", errors="replace")
+                page = Page(url, final_url, True, response.status_code, html=html)
+        finally:
+            response.close()
+    except (httpx.HTTPError, ValueError) as exc:
+        page = Page(url, url, False, None, error=type(exc).__name__)
+    finally:
+        if own:
+            client.close()
+    if page.ok or (page.status and page.status < 500):
+        PAGE_CACHE.put(url, page)   # do not cache transient failures
+    return page
+
+
+def fetch_pages(urls):
+    """Fetch several pages in parallel, preserving order."""
+    if not urls:
+        return []
+    with httpx.Client(timeout=PAGE_TIMEOUT, headers={"User-Agent": USER_AGENT}) as client, \
+            ThreadPoolExecutor(max_workers=min(6, len(urls))) as pool:
+        return list(pool.map(lambda u: fetch_page(u, client), urls))
+
+
+IMAGE_CACHE = TTLCache(CACHE_TTL_SECONDS, max_items=2048)
+
+
+def image_available(url, client=None):
+    """True when the URL answers with an image. Reads at most the first chunk."""
+    cached = IMAGE_CACHE.get(url)
+    if cached is not None:
+        return cached
+    own = client is None
+    client = client or httpx.Client(timeout=IMAGE_TIMEOUT, headers={"User-Agent": USER_AGENT})
+    ok = False
+    try:
+        _, response = _request(client, "GET", url, headers={"Range": "bytes=0-2047"})
+        try:
+            ok = (response.status_code in (200, 206)
+                  and response.headers.get("content-type", "").lower().startswith("image/"))
+        finally:
+            response.close()
+    except (httpx.HTTPError, ValueError):
+        ok = False
+    finally:
+        if own:
+            client.close()
+    IMAGE_CACHE.put(url, ok)
+    return ok
+
+
+def images_available(urls):
+    if not urls:
+        return []
+    with httpx.Client(timeout=IMAGE_TIMEOUT, headers={"User-Agent": USER_AGENT}) as client, \
+            ThreadPoolExecutor(max_workers=min(8, len(urls))) as pool:
+        return list(pool.map(lambda u: image_available(u, client), urls))

@@ -1,86 +1,71 @@
-# Metadata-aware retrieval
+# Retrieval design
 
-Run from the project root with the existing `.env` and Qdrant collection:
+What the review workflow searches, why, and what was tried and dropped. The code is
+`app/rag/retrieval.py`; the numbers come from `eval/retrieval_eval.py` on 66
+labelled questions (`eval/datasets/retrieval.jsonl`, gold units written before any
+strategy was run).
 
-```powershell
-python -m unittest scripts.test_metadata_retrieval_rules -v
-python -m scripts.test_metadata_retrieval
-python -m app.graph.product_design_graph "My mobile signup flow has 7 steps and users abandon it."
+## What runs today
+
+```text
+question + search_query (written by the triage call, no extra model call)
+  -> both embedded in one embeddings request
+  -> one Qdrant search per query, 10 candidates each, no filter
+  -> reciprocal rank fusion, k = 60 (ties keep the order of the first ranking)
+  -> top 5, labelled K1..K5
 ```
 
-The live suite runs the real input guardrail, analysis and retrieval nodes and
-stops before generation. A question sent to clarification by the existing context
-gate is tested separately through the retrieval function; this does not bypass
-clarification in the production graph. The normal graph CLI prints metadata,
-filters, fallback reason, broad-search status and final retrieved items.
+When the triage call returns no search query, retrieval is a plain top-5 cosine
+search on the question, identical to the original unfiltered path.
 
-## Context and filters
+## Measurements
 
-`analyze_input` retains its existing LLM context-sufficiency check and adds
-deterministic, explicit-term metadata detection. No extra LLM call is needed.
-Mobile/iOS/Android/smartphone mentions detect `mobile`; desktop/mixed platform
-and explicitly non-mobile requests stay broad. Accessibility/keyboard/screen
-reader/WCAG, dashboard/chart/data visualization, and AI/copilot/chatbot terms
-detect the corresponding category. Multiple category signals yield no category
-filter. Unsupported or implicit contexts stay semantic rather than guessing.
+| Strategy | Hit@1 | Hit@3 | Hit@5 | Recall@5 | MRR | nDCG@5 | Misses@5 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Original: dense + category filter + bonuses | .773 | .924 | .939 | .924 | .847 | .810 | 4 |
+| Dense only, no filter | .758 | .924 | .939 | .917 | .836 | .803 | 4 |
+| Enriched documents (metadata embedded) | .788 | .909 | .909 | .894 | .841 | .818 | 6 |
+| BM25 | .591 | .803 | .864 | .818 | .691 | .678 | 9 |
+| Dense + BM25 hybrid | .742 | .909 | .939 | .909 | .827 | .809 | 4 |
+| **Question + triage search query, RRF (production)** | **.879** | **.970** | **1.000** | **.992** | **.928** | **.883** | **0** |
+| Same, plus BM25 on both queries | .833 | .985 | 1.000 | .977 | .908 | .888 | 0 |
 
-Category slugs map to actual payload values (`06-accessibility`,
-`11-dashboards-data-visualization`, `09-human-ai-interaction`). Qdrant uses
-`MatchValue` for category and `MatchText("mobile")` for the prose `applies_to`
-field. When both are present they are combined with `must`.
+Hit@k: a primary gold unit is in the top k. Recall@5: share of primary units found.
+nDCG@5: graded (primary = 2, secondary = 1). Full per-question rankings are in
+`eval/results/retrieval_*.json`.
 
-An unfiltered top-five cosine search always provides baseline candidates. With
-confident context, a second filtered top-five search uses the same embedding.
-Filtered candidates more than 0.06 below the baseline fifth score are excluded
-from the merge. Fewer than five useful filtered candidates marks fallback used.
-Broad candidates participate even when the filtered search has five useful hits;
-`retrieval_broad_search_used` distinguishes that from a sparse-filter fallback.
-These score margins are conservative heuristics, not calibrated probabilities.
+## Decisions
 
-Merged candidates get small bonuses: category +0.04, mobile +0.025, strong evidence
-+0.005. The strongest semantic result is retained. Results are deduplicated by
-point ID and limited to five. Official standards, research-backed guidance,
-official guidelines and established UX guidelines get the same evidence bonus;
-other evidence levels are never excluded. There is intentionally no hard
-`evidence_level` filter. Generic queries preserve the original ordering exactly.
-Existing callers without metadata preserve the original retrieval path.
+* **Adopted: the second query.** The four original misses were all vocabulary gaps —
+  a symptom described in everyday words against a unit written in UX terms. The
+  triage call already reads the question, so asking it for a short search query
+  costs output tokens only.
+* **Removed: the category filter and the ranking bonuses.** With the second query in
+  place they did not add anything (a variant that fused the old filtered ranking with
+  the rewrite scored the same or lower), and they were the most intricate code in the
+  retrieval path: two searches, score margins, three bonus weights, fallback flags.
+  (With an earlier triage prompt: Hit@1 .833 for both, Hit@3 .955 vs .970,
+  nDCG@5 .841 vs .844, `eval/results/retrieval_improved_v1.json`.)
+* **Not adopted: BM25 / hybrid.** Worse on its own, and on top of the rewrite it
+  trades first-place accuracy (Hit@1 .879 → .833, MRR .928 → .908) for a negligible
+  nDCG gain.
+* **Not adopted: enriching the documents.** Small Hit@1 gain, two more misses, and it
+  would require re-ingesting the collection.
 
-Added state: `detected_platform`, `detected_category`,
-`preferred_evidence_levels`, `retrieval_filters_applied`,
-`retrieval_fallback_used`, `retrieval_fallback_reason`,
-`retrieval_broad_search_used`.
+## What remains of the metadata layer
 
-## Collection inspection and indexes
+`app/graph/retrieval_metadata.py` still detects platform and category hints from
+explicit words (mobile, accessibility, dashboard, AI). They fill
+`detected_platform` / `detected_category` in the response metadata, which the UI
+shows in its details drawer. They no longer influence retrieval;
+`metadata.filters_applied` is always empty and kept only for API compatibility.
 
-Inspected `product_design_knowledge`: 82 points, empty `payload_schema`, no
-strict-mode configuration. Live category and text filtering succeeded without
-indexes. No payload indexes were added for this small collection. Qdrant
-documents keyword/text filtering and strict-mode restrictions here:
-https://qdrant.tech/documentation/search/text-search/text-filtering/
+## Checks
 
-If deployment later requires indexed filtering, the relevant operations are
-`create_payload_index(collection_name="product_design_knowledge",
-field_name="category", field_schema=models.PayloadSchemaType.KEYWORD, wait=True)`
-and `create_payload_index(collection_name="product_design_knowledge",
-field_name="applies_to", field_schema=models.TextIndexParams(type="text",
-tokenizer=models.TokenizerType.WORD, lowercase=True), wait=True)`.
-These operations were not run. No evidence index is needed because evidence is
-ranked locally, not filtered.
+```powershell
+python -m unittest scripts.test_metadata_retrieval_rules -v   # offline: hints, fusion
+python -m scripts.test_metadata_retrieval                     # live: triage + retrieval, stops before generation
+python eval/retrieval_eval.py --strategies production,production_rewrite
+```
 
-## Verified cases
-
-All four live cases and four offline tests passed.
-
-| Case | Detection | Sparse-filter fallback | Example results |
-| --- | --- | --- | --- |
-| Mobile signup | mobile | Yes: 2 useful filtered candidates | Break Complex Flows into Meaningful Steps; Required and Optional Fields |
-| Analytics dashboard | dashboards-data-visualization | No | Choose Visualizations by Analytical Task; Choose Dashboard Type: Presentation or Exploration |
-| Keyboard form | accessibility | No | Keyboard Access and Focus; Target Size and Input Alternatives |
-| Confusing flow | none | Semantic default | Progress Indicators for Long Flows; Break Complex Flows into Meaningful Steps |
-
-Mobile-only items did not displace stronger general signup guidance in the live
-case. The offline ranking test verifies a near-equal mobile item receives the
-preference while retaining the strongest general item. The generic case required
-clarification in the graph; its independently checked retrieval exactly matched
-the baseline ordered titles. Generation, output guardrails, retries and evaluation
-were not changed or executed by this retrieval-specific suite.
+The collection has no payload indexes; at 82 points none are needed.

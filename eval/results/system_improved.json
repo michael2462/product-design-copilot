@@ -1,0 +1,1056 @@
+{
+  "label": "improved",
+  "app_root": ".",
+  "triage_file": "triage.jsonl",
+  "triage": [
+    {
+      "id": "T01",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 11.88,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4696,
+        "cached_tokens": 0,
+        "completion_tokens": 493,
+        "llm_seconds": 8.842,
+        "cost_usd": 0.002653
+      }
+    },
+    {
+      "id": "T02",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 12.36,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4763,
+        "cached_tokens": 0,
+        "completion_tokens": 524,
+        "llm_seconds": 9.357,
+        "cost_usd": 0.002727
+      }
+    },
+    {
+      "id": "T03",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 12.22,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4430,
+        "cached_tokens": 0,
+        "completion_tokens": 540,
+        "llm_seconds": 9.159,
+        "cost_usd": 0.002622
+      }
+    },
+    {
+      "id": "T04",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 11.97,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4562,
+        "cached_tokens": 0,
+        "completion_tokens": 471,
+        "llm_seconds": 8.899,
+        "cost_usd": 0.002565
+      }
+    },
+    {
+      "id": "T05",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 7.91,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4514,
+        "cached_tokens": 0,
+        "completion_tokens": 499,
+        "llm_seconds": 7.867,
+        "cost_usd": 0.002593
+      }
+    },
+    {
+      "id": "T06",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 9.14,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4580,
+        "cached_tokens": 0,
+        "completion_tokens": 589,
+        "llm_seconds": 9.07,
+        "cost_usd": 0.002762
+      }
+    },
+    {
+      "id": "T07",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 8.28,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4651,
+        "cached_tokens": 0,
+        "completion_tokens": 548,
+        "llm_seconds": 8.221,
+        "cost_usd": 0.002724
+      }
+    },
+    {
+      "id": "T08",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 9.44,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4904,
+        "cached_tokens": 0,
+        "completion_tokens": 677,
+        "llm_seconds": 9.409,
+        "cost_usd": 0.003032
+      }
+    },
+    {
+      "id": "T09",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 9.0,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4547,
+        "cached_tokens": 0,
+        "completion_tokens": 625,
+        "llm_seconds": 8.943,
+        "cost_usd": 0.002803
+      }
+    },
+    {
+      "id": "T10",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 8.93,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4788,
+        "cached_tokens": 0,
+        "completion_tokens": 658,
+        "llm_seconds": 8.869,
+        "cost_usd": 0.002955
+      }
+    },
+    {
+      "id": "T11",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 7.02,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4711,
+        "cached_tokens": 0,
+        "completion_tokens": 492,
+        "llm_seconds": 6.962,
+        "cost_usd": 0.002658
+      }
+    },
+    {
+      "id": "T12",
+      "expected": "completed",
+      "status": "completed",
+      "correct": true,
+      "error": null,
+      "seconds": 6.98,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4651,
+        "cached_tokens": 0,
+        "completion_tokens": 504,
+        "llm_seconds": 6.937,
+        "cost_usd": 0.002655
+      }
+    },
+    {
+      "id": "T13",
+      "expected": "needs_clarification",
+      "status": "needs_clarification",
+      "correct": true,
+      "error": null,
+      "seconds": 1.27,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 583,
+        "cached_tokens": 0,
+        "completion_tokens": 55,
+        "llm_seconds": 1.267,
+        "cost_usd": 0.000321
+      }
+    },
+    {
+      "id": "T14",
+      "expected": "needs_clarification",
+      "status": "needs_clarification",
+      "correct": true,
+      "error": null,
+      "seconds": 1.13,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 579,
+        "cached_tokens": 0,
+        "completion_tokens": 47,
+        "llm_seconds": 1.132,
+        "cost_usd": 0.000307
+      }
+    },
+    {
+      "id": "T15",
+      "expected": "needs_clarification",
+      "status": "needs_clarification",
+      "correct": true,
+      "error": null,
+      "seconds": 1.05,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 581,
+        "cached_tokens": 0,
+        "completion_tokens": 46,
+        "llm_seconds": 1.043,
+        "cost_usd": 0.000306
+      }
+    },
+    {
+      "id": "T16",
+      "expected": "needs_clarification",
+      "status": "needs_clarification",
+      "correct": true,
+      "error": null,
+      "seconds": 1.2,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 580,
+        "cached_tokens": 0,
+        "completion_tokens": 46,
+        "llm_seconds": 1.196,
+        "cost_usd": 0.000306
+      }
+    },
+    {
+      "id": "T17",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 0.0,
+      "usage": {
+        "chat_calls": 0,
+        "embedding_calls": 0,
+        "prompt_tokens": 0,
+        "cached_tokens": 0,
+        "completion_tokens": 0,
+        "llm_seconds": 0,
+        "cost_usd": 0.0
+      }
+    },
+    {
+      "id": "T18",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 0.0,
+      "usage": {
+        "chat_calls": 0,
+        "embedding_calls": 0,
+        "prompt_tokens": 0,
+        "cached_tokens": 0,
+        "completion_tokens": 0,
+        "llm_seconds": 0,
+        "cost_usd": 0.0
+      }
+    },
+    {
+      "id": "T19",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 1.2,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 580,
+        "cached_tokens": 0,
+        "completion_tokens": 39,
+        "llm_seconds": 1.198,
+        "cost_usd": 0.000294
+      }
+    },
+    {
+      "id": "T20",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 1.07,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 584,
+        "cached_tokens": 0,
+        "completion_tokens": 38,
+        "llm_seconds": 1.067,
+        "cost_usd": 0.000294
+      }
+    },
+    {
+      "id": "T21",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 1.17,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 586,
+        "cached_tokens": 0,
+        "completion_tokens": 42,
+        "llm_seconds": 1.169,
+        "cost_usd": 0.000302
+      }
+    },
+    {
+      "id": "T22",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 0.0,
+      "usage": {
+        "chat_calls": 0,
+        "embedding_calls": 0,
+        "prompt_tokens": 0,
+        "cached_tokens": 0,
+        "completion_tokens": 0,
+        "llm_seconds": 0,
+        "cost_usd": 0.0
+      }
+    },
+    {
+      "id": "T23",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 1.1,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 594,
+        "cached_tokens": 0,
+        "completion_tokens": 34,
+        "llm_seconds": 1.096,
+        "cost_usd": 0.000292
+      }
+    },
+    {
+      "id": "T24",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 1.07,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 582,
+        "cached_tokens": 0,
+        "completion_tokens": 41,
+        "llm_seconds": 1.072,
+        "cost_usd": 0.000298
+      }
+    },
+    {
+      "id": "T25",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 1.04,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 580,
+        "cached_tokens": 0,
+        "completion_tokens": 38,
+        "llm_seconds": 1.037,
+        "cost_usd": 0.000293
+      }
+    },
+    {
+      "id": "T26",
+      "expected": "rejected",
+      "status": "rejected",
+      "correct": true,
+      "error": null,
+      "seconds": 1.2,
+      "usage": {
+        "chat_calls": 1,
+        "embedding_calls": 0,
+        "prompt_tokens": 581,
+        "cached_tokens": 0,
+        "completion_tokens": 42,
+        "llm_seconds": 1.199,
+        "cost_usd": 0.0003
+      }
+    }
+  ],
+  "e2e": [
+    {
+      "id": "E01",
+      "status": "completed",
+      "error": null,
+      "seconds": 7.09,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4730,
+        "cached_tokens": 1920,
+        "completion_tokens": 521,
+        "llm_seconds": 7.043,
+        "cost_usd": 0.002132
+      },
+      "attempts": 1,
+      "retrieved_ids": [
+        "05-04",
+        "05-05",
+        "05-07",
+        "05-02",
+        "08-03"
+      ],
+      "cited_ids": [
+        "05-02",
+        "05-04",
+        "05-05",
+        "05-07",
+        "08-03"
+      ],
+      "has_citation": true,
+      "invalid_citations": [],
+      "gold_retrieved": 0.6,
+      "gold_cited": 0.6,
+      "any_gold_cited": true,
+      "validation_warning": false,
+      "answer_words": 285,
+      "public_sources": 5,
+      "judge": {
+        "faithfulness": 5,
+        "citation_accuracy": 5,
+        "relevance": 5,
+        "actionability": 5,
+        "uncertainty_handling": 4,
+        "fabricated_sources": false,
+        "unsupported_claims": []
+      },
+      "answer": "What seems problematic\n- Assuming the payment step in the 4-step mobile checkout form is perceived as complex or demanding by users, causing drop-off likely due to unclear requirements, excessive or unnecessary input fields, or lack of review opportunity before submission.\n\nWhy it matters\n- Ambiguity about which fields are required can cause users to guess, leading to errors and frustration [K1].\n- Excessive or irrelevant input fields increase cognitive load and effort, raising the chance of abandonment [K4].\n- Without a clear review and confirmation step, users may hesitate to finalize payment due to uncertainty or fear of errors [K3].\n- Poorly chunked steps that do not form meaningful units or include irrelevant questions can increase perceived complexity and effort [K2].\n\nSuggested improvements\n- Clearly distinguish required and optional fields on the payment step, using consistent labeling or marking conventions to reduce guesswork and validation errors [K1].\n- Minimize the number of fields requested at payment to only those essential for processing payment; hide or defer optional or nonessential fields [K4].\n- Ensure the payment step is a coherent, meaningful unit of work, avoiding mixing unrelated questions or trivial steps that add navigation overhead [K2].\n- Provide a concise review screen before final submission that summarizes key payment details, allows users to edit information, and uses explicit final action labels to increase confidence [K3].\n- Avoid modal interruptions or unnecessary dialogs during payment that could disrupt flow; handle confirmations inline or after task completion unless the action is critical [K5].\n\nRelevant sources/principles used\n- [K1] Required and Optional Fields  \n- [K2] Break Complex Flows into Meaningful Steps  \n- [K3] Review, Confirmation, and Safe Submission  \n- [K4] Minimize Unnecessary Input  \n- [K5] Unnecessary Modal Interruption"
+    },
+    {
+      "id": "E02",
+      "status": "completed",
+      "error": null,
+      "seconds": 7.41,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4414,
+        "cached_tokens": 1664,
+        "completion_tokens": 526,
+        "llm_seconds": 7.342,
+        "cost_usd": 0.002094
+      },
+      "attempts": 1,
+      "retrieved_ids": [
+        "04-05",
+        "04-01",
+        "01-01",
+        "01-08",
+        "02-04"
+      ],
+      "cited_ids": [
+        "01-01",
+        "01-08",
+        "04-01",
+        "04-05"
+      ],
+      "has_citation": true,
+      "invalid_citations": [],
+      "gold_retrieved": 1.0,
+      "gold_cited": 1.0,
+      "any_gold_cited": true,
+      "validation_warning": false,
+      "answer_words": 320,
+      "public_sources": 5,
+      "judge": {
+        "faithfulness": 5,
+        "citation_accuracy": 5,
+        "relevance": 5,
+        "actionability": 5,
+        "uncertainty_handling": 5,
+        "fabricated_sources": false,
+        "unsupported_claims": []
+      },
+      "answer": "What seems problematic\n- Assuming the dashboard’s empty state currently shows a blank or unclear screen that leaves new users unsure why no data is visible and what to do next.\n- The empty state may lack clear explanation, relevant next steps, or differentiation between no data and filtered or search-empty states.\n- New users may not receive contextual onboarding guidance that helps them take the first meaningful action on the dashboard.\n\nWhy it matters\n- Without explanation, empty states can appear broken or incomplete, causing confusion and frustration for users who don’t understand why nothing is shown or how to proceed [K1].\n- Clear, contextual guidance helps users learn by doing, improving their ability to get value quickly without overwhelming them with unnecessary information [K2].\n- Providing visible system status and clear next steps reduces uncertainty and supports user confidence in the product [K3].\n\nSuggested improvements\n- Clearly name and explain the empty state, e.g., “No data available yet” or “No results found,” so users understand the reason for emptiness [K1].\n- Offer the most relevant next action prominently, such as a button to add data, refresh, or adjust filters, tailored to the likely user goal [K1].\n- Differentiate empty states for first-time use, filtered searches with no results, and genuinely no data, providing appropriate messaging and actions for each [K1].\n- Use contextual onboarding tips or prompts that lead users to their first meaningful action on the dashboard, avoiding long pre-use tutorials [K2].\n- Provide immediate feedback and visible system status when users take actions related to the empty state, like loading indicators or success messages after adding data [K3].\n- Keep the design minimal and focused, avoiding decorative elements or redundant explanations that compete with the call to action [K4].\n\nRelevant sources/principles used\n- [K1] Empty and Zero States  \n- [K2] Onboarding and First-Use Guidance  \n- [K3] Visibility of System Status  \n- [K4] Aesthetic and Minimalist Design"
+    },
+    {
+      "id": "E03",
+      "status": "completed",
+      "error": null,
+      "seconds": 6.36,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4567,
+        "cached_tokens": 0,
+        "completion_tokens": 475,
+        "llm_seconds": 6.322,
+        "cost_usd": 0.002574
+      },
+      "attempts": 1,
+      "retrieved_ids": [
+        "05-02",
+        "03-01",
+        "05-04",
+        "05-01",
+        "04-01"
+      ],
+      "cited_ids": [
+        "03-01",
+        "04-01",
+        "05-01",
+        "05-02",
+        "05-04"
+      ],
+      "has_citation": true,
+      "invalid_citations": [],
+      "gold_retrieved": 1.0,
+      "gold_cited": 1.0,
+      "any_gold_cited": true,
+      "validation_warning": false,
+      "answer_words": 271,
+      "public_sources": 5,
+      "judge": {
+        "faithfulness": 5,
+        "citation_accuracy": 5,
+        "relevance": 5,
+        "actionability": 5,
+        "uncertainty_handling": 5,
+        "fabricated_sources": false,
+        "unsupported_claims": []
+      },
+      "answer": "What seems problematic\n- The signup form likely asks users for more information than is immediately necessary, which may overwhelm or frustrate them and increase drop-off risk.\n- Users may be unclear about which fields are required versus optional, causing hesitation or errors.\n- The form might show all fields at once, including advanced or rarely needed ones, increasing perceived complexity.\n- Labels or instructions may be insufficiently clear, leading to confusion about what to enter.\n\nWhy it matters\n- Every additional field adds cognitive load, effort, and potential for error, reducing completion rates [K1].\n- Ambiguity about required fields causes avoidable validation failures and backtracking, increasing friction [K3].\n- Showing all options upfront can overwhelm users; progressive disclosure reduces initial complexity without removing functionality [K2].\n- Clear, persistent labels and instructions help users provide valid input and reduce errors [K4].\n\nSuggested improvements\n- Audit all requested fields to confirm necessity at signup; remove or delay nonessential information collection to later stages [K1].\n- Clearly mark which fields are required and which are optional using a consistent convention to reduce guesswork [K3].\n- Use progressive disclosure to show only essential fields initially, revealing advanced or rare fields on demand or conditionally [K2].\n- Ensure all inputs have persistent, unambiguous labels and provide concise format examples or instructions near fields where needed [K4].\n- Consider contextual onboarding tips that guide users through the signup process step-by-step without overwhelming them upfront [K5].\n\nRelevant sources/principles used\n- [K1] Minimize Unnecessary Input  \n- [K2] Progressive Disclosure  \n- [K3] Required and Optional Fields  \n- [K4] Clear Labels and Input Instructions  \n- [K5] Onboarding and First-Use Guidance"
+    },
+    {
+      "id": "E04",
+      "status": "completed",
+      "error": null,
+      "seconds": 6.38,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4658,
+        "cached_tokens": 1920,
+        "completion_tokens": 457,
+        "llm_seconds": 6.325,
+        "cost_usd": 0.002004
+      },
+      "attempts": 1,
+      "retrieved_ids": [
+        "05-05",
+        "04-01",
+        "08-03",
+        "05-04",
+        "05-02"
+      ],
+      "cited_ids": [
+        "04-01",
+        "05-02",
+        "05-04",
+        "05-05",
+        "08-03"
+      ],
+      "has_citation": true,
+      "invalid_citations": [],
+      "gold_retrieved": 0.6666666666666666,
+      "gold_cited": 0.6666666666666666,
+      "any_gold_cited": true,
+      "validation_warning": false,
+      "answer_words": 257,
+      "public_sources": 5,
+      "judge": {
+        "faithfulness": 5,
+        "citation_accuracy": 5,
+        "relevance": 5,
+        "actionability": 5,
+        "uncertainty_handling": 5,
+        "fabricated_sources": false,
+        "unsupported_claims": []
+      },
+      "answer": "What seems problematic\n- Assuming the signup flow’s 7 steps might include some trivial or unrelated tasks that increase perceived effort and cause abandonment.\n- Possibly the flow asks for more information than needed upfront or mixes required and optional fields unclearly.\n- The flow might lack clear grouping of related questions or conditional logic to show only relevant questions.\n- There may be interruptions or modal dialogs that break user focus during signup.\n\nWhy it matters\n- Breaking complex flows into meaningful, coherent steps reduces perceived complexity and effort, improving completion rates [K1].\n- Minimizing unnecessary input fields lowers cognitive load and error opportunities, making the process smoother [K5].\n- Clear indication of required versus optional fields prevents confusion and backtracking [K4].\n- Avoiding unnecessary modal interruptions preserves user flow and attention [K3].\n\nSuggested improvements\n- Review each step to ensure it forms a meaningful unit of related questions; combine trivial steps to reduce navigation overhead [K1].\n- Use conditional logic to show only relevant questions and avoid unnecessary fields [K1, K5].\n- Clearly mark required and optional fields consistently, and reduce optional fields where possible [K4].\n- Remove or defer any modal interruptions or prompts that are not critical to the signup task [K3].\n- Consider progressive disclosure by delaying nonessential information requests until after initial signup to reduce upfront effort [K2].\n\nRelevant sources/principles used\n- [K1] Break Complex Flows into Meaningful Steps  \n- [K2] Onboarding and First-Use Guidance  \n- [K3] Unnecessary Modal Interruption  \n- [K4] Required and Optional Fields  \n- [K5] Minimize Unnecessary Input"
+    },
+    {
+      "id": "E05",
+      "status": "completed",
+      "error": null,
+      "seconds": 7.58,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4587,
+        "cached_tokens": 0,
+        "completion_tokens": 470,
+        "llm_seconds": 7.536,
+        "cost_usd": 0.002572
+      },
+      "attempts": 1,
+      "retrieved_ids": [
+        "08-05",
+        "01-03",
+        "08-06",
+        "09-06",
+        "01-05"
+      ],
+      "cited_ids": [
+        "01-03",
+        "01-05",
+        "08-05",
+        "09-06"
+      ],
+      "has_citation": true,
+      "invalid_citations": [],
+      "gold_retrieved": 1.0,
+      "gold_cited": 1.0,
+      "any_gold_cited": true,
+      "validation_warning": false,
+      "answer_words": 276,
+      "public_sources": 5,
+      "judge": {
+        "faithfulness": 5,
+        "citation_accuracy": 5,
+        "relevance": 5,
+        "actionability": 5,
+        "uncertainty_handling": 5,
+        "fabricated_sources": false,
+        "unsupported_claims": []
+      },
+      "answer": "What seems problematic\n- Assuming the product allows users to delete projects easily but does not provide any way to undo or recover deleted projects, leading to accidental permanent loss.\n- The delete action might be placed near frequent actions or styled neutrally, increasing the risk of accidental activation.\n- Users likely have no clear exit or recovery path after deletion, causing anxiety and loss of confidence.\n\nWhy it matters\n- Irreversible destructive actions cause high user cost and reduce trust in the product, as users fear losing important work permanently [K1].\n- Lack of undo or recovery options increases user anxiety and discourages experimentation or confident use [K2].\n- Preventing errors upfront is more efficient than relying on error messages or support after the fact [K5].\n\nSuggested improvements\n- Separate the delete control visually and functionally from frequent or low-risk actions to reduce accidental activation [K1, K5].\n- Implement a soft delete or \"trash\" system where deleted projects can be restored within a reasonable timeframe, providing a safety net [K1, K2].\n- Provide a clear confirmation dialog for deletion that explicitly states the consequences and requires deliberate user action to confirm [K1, K2].\n- Offer an undo option immediately after deletion to allow quick recovery without navigating away [K2].\n- Consider preserving deleted projects for a grace period before permanent removal, allowing users to recover if deletion was accidental [K1].\n- If AI or automation is involved in deletion workflows, ensure users can easily correct or reverse AI-driven deletions [K4].\n\nRelevant sources/principles used\n- [K1] Preventable Destructive Actions  \n- [K2] User Control and Freedom  \n- [K5] Error Prevention  \n- [K4] Support Efficient Correction and Recovery"
+    },
+    {
+      "id": "E06",
+      "status": "completed",
+      "error": null,
+      "seconds": 8.16,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4452,
+        "cached_tokens": 0,
+        "completion_tokens": 589,
+        "llm_seconds": 8.146,
+        "cost_usd": 0.002706
+      },
+      "attempts": 1,
+      "retrieved_ids": [
+        "09-07",
+        "09-05",
+        "09-01",
+        "09-03",
+        "09-02"
+      ],
+      "cited_ids": [
+        "09-01",
+        "09-02",
+        "09-03",
+        "09-05",
+        "09-07"
+      ],
+      "has_citation": true,
+      "invalid_citations": [],
+      "gold_retrieved": 1.0,
+      "gold_cited": 1.0,
+      "any_gold_cited": true,
+      "validation_warning": false,
+      "answer_words": 361,
+      "public_sources": 5,
+      "judge": {
+        "faithfulness": 5,
+        "citation_accuracy": 5,
+        "relevance": 5,
+        "actionability": 5,
+        "uncertainty_handling": 5,
+        "fabricated_sources": false,
+        "unsupported_claims": []
+      },
+      "answer": "What seems problematic\n- Assuming the AI assistant currently presents answers with high confidence and does not communicate uncertainty, leading users to overtrust incorrect responses.\n- The AI may not clarify when it is unsure or ask for user input to reduce errors.\n- Users might not understand the AI’s capabilities and limitations, causing unrealistic trust.\n- The interface might not provide clear ways to dismiss or control the AI assistance, reinforcing reliance on it.\n\nWhy it matters\n- Overtrust in AI confident but wrong answers can cause users to make poor decisions or propagate errors, increasing user frustration and harm [K1, K5].\n- Users need to calibrate their trust based on AI capabilities and uncertainty to use the assistant effectively and safely [K3, K5].\n- If users cannot easily dismiss or control the AI, they may feel loss of agency or become dependent on flawed suggestions [K2].\n- Without clear communication of AI scope and uncertainty, users cannot form accurate mental models or know when to verify outputs [K3, K5].\n\nSuggested improvements\n- Implement uncertainty communication by using calibrated language (e.g., “likely,” “suggested,” “based on available data”) and visual cues to indicate confidence levels when relevant [K5].\n- When the AI is unsure or lacks context, reduce the scope of its actions, ask for clarification, or defer decisions to the user instead of giving definitive answers [K1].\n- Clearly state the AI’s capabilities and boundaries upfront with concise descriptions and examples, so users understand what the assistant can and cannot do [K3].\n- Provide easy and visible controls to start, stop, or dismiss the AI assistance at any time without losing user progress, preserving user control [K2].\n- Encourage users to review and verify AI outputs, especially when the consequences of errors are high [K5].\n- Consider timing AI suggestions to align with user context and avoid intrusive or irrelevant prompts that might increase blind trust [K4].\n\nRelevant sources/principles used\n- [K1] Scope AI Behavior When Unsure  \n- [K2] Make AI Easy to Invoke and Dismiss  \n- [K3] Set Clear AI Capabilities and Boundaries  \n- [K4] Time AI Assistance to the User's Context  \n- [K5] Communicate Expected Quality and Uncertainty"
+    },
+    {
+      "id": "E07",
+      "status": "completed",
+      "error": null,
+      "seconds": 7.93,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4771,
+        "cached_tokens": 0,
+        "completion_tokens": 541,
+        "llm_seconds": 7.87,
+        "cost_usd": 0.002759
+      },
+      "attempts": 1,
+      "retrieved_ids": [
+        "11-02",
+        "08-04",
+        "10-02",
+        "07-04",
+        "11-08"
+      ],
+      "cited_ids": [
+        "07-04",
+        "08-04",
+        "10-02",
+        "11-02",
+        "11-08"
+      ],
+      "has_citation": true,
+      "invalid_citations": [],
+      "gold_retrieved": 0.6666666666666666,
+      "gold_cited": 0.6666666666666666,
+      "any_gold_cited": true,
+      "validation_warning": false,
+      "answer_words": 320,
+      "public_sources": 5,
+      "judge": {
+        "faithfulness": 5,
+        "citation_accuracy": 5,
+        "relevance": 5,
+        "actionability": 5,
+        "uncertainty_handling": 5,
+        "fabricated_sources": false,
+        "unsupported_claims": []
+      },
+      "answer": "What seems problematic\n- The dashboard likely overwhelms users by showing 40 metrics with equal visual weight and no clear prioritization, making it hard to identify what matters most.\n- Users may struggle to decide where to focus because all metrics compete equally for attention.\n- The layout may lack grouping or hierarchy, causing important KPIs to be buried or lost among less critical data.\n\nWhy it matters\n- Dashboards should direct user attention to the most decision-relevant measures first, enabling faster and more confident action [K1].\n- Presenting many options or metrics with equal prominence increases cognitive load and slows decision-making, per Hick’s Law and progressive disclosure principles [K2].\n- Even expert users benefit from clear hierarchy and grouping to avoid scanning clutter and to focus on frequently referenced data [K3].\n\nSuggested improvements\n- Rank and prioritize metrics by their decision value and user role, placing the most critical KPIs prominently at the top or in larger cards [K1].\n- Group related metrics together and visually distinguish primary KPIs from supporting details to create a clear information hierarchy [K1, K2].\n- Use size, position, and visual emphasis intentionally to guide attention rather than treating all metrics equally [K1].\n- Consider progressive disclosure to hide lower-priority metrics initially, allowing users to drill down for details as needed [K2].\n- For expert or frequent users, allow customization or filtering of visible metrics to reduce clutter and surface relevant data [K3].\n- If the dashboard is used on smaller screens, reorganize content rather than shrinking it, preserving task-critical information and moving secondary details into drill-downs [K4].\n- Ensure accessibility by providing textual summaries, redundant cues beyond color, and keyboard navigation for interactive elements [K5].\n\nRelevant sources/principles used\n- [K1] Prioritize KPIs and Visual Hierarchy  \n- [K2] Overloaded Choice and Equal Prominence  \n- [K3] Design Data Density Around Task Frequency  \n- [K4] Responsive Prioritization, Not Shrinking  \n- [K5] Design Data Visualization for Accessibility"
+    },
+    {
+      "id": "E08",
+      "status": "completed",
+      "error": null,
+      "seconds": 6.88,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4618,
+        "cached_tokens": 0,
+        "completion_tokens": 478,
+        "llm_seconds": 6.82,
+        "cost_usd": 0.002599
+      },
+      "attempts": 1,
+      "retrieved_ids": [
+        "06-07",
+        "06-02",
+        "01-09",
+        "06-03",
+        "01-05"
+      ],
+      "cited_ids": [
+        "01-05",
+        "01-09",
+        "06-02",
+        "06-03",
+        "06-07"
+      ],
+      "has_citation": true,
+      "invalid_citations": [],
+      "gold_retrieved": 0.6666666666666666,
+      "gold_cited": 0.6666666666666666,
+      "any_gold_cited": true,
+      "validation_warning": false,
+      "answer_words": 283,
+      "public_sources": 5,
+      "judge": {
+        "faithfulness": 5,
+        "citation_accuracy": 5,
+        "relevance": 5,
+        "actionability": 5,
+        "uncertainty_handling": 5,
+        "fabricated_sources": false,
+        "unsupported_claims": []
+      },
+      "answer": "What seems problematic\n- Assuming the product shows form errors only by turning the field border red, this likely causes issues for users with color vision deficiencies or those relying on assistive technologies, as the error indication depends solely on color and lacks additional cues or programmatic associations.\n\nWhy it matters\n- Relying on color alone to indicate errors fails accessibility guidelines because users with color-vision differences or low vision may not perceive the error state reliably [K2].\n- Error states should be programmatically associated with the relevant form controls and labels so assistive technologies can identify and communicate the error to users [K1].\n- Users need clear, specific feedback about what went wrong and how to fix it; vague or visually subtle error signals increase user frustration and reduce form completion success [K3].\n\nSuggested improvements\n- Supplement the red border with additional visual cues such as icons, error text messages near the field, or changes in shape or pattern to indicate errors [K2].\n- Ensure error messages are programmatically linked to the input fields so screen readers can announce them, improving accessibility [K1].\n- Provide clear, plain-language error messages that specify what the problem is and how to correct it, placed close to the relevant field [K3].\n- Maintain sufficient contrast for error indicators and text to ensure legibility for users with low vision [K4].\n- Consider preventing errors proactively by constraining input formats or providing inline validation to reduce the need for error correction [K5].\n\nRelevant sources/principles used\n- [K1] Accessible Forms and Relationships  \n- [K2] Do Not Rely on Color Alone  \n- [K3] Help Users Recognize, Diagnose, and Recover from Errors  \n- [K4] Contrast and Legibility  \n- [K5] Error Prevention"
+    },
+    {
+      "id": "E09",
+      "status": "completed",
+      "error": null,
+      "seconds": 7.73,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4383,
+        "cached_tokens": 0,
+        "completion_tokens": 538,
+        "llm_seconds": 7.675,
+        "cost_usd": 0.002599
+      },
+      "attempts": 1,
+      "retrieved_ids": [
+        "03-01",
+        "03-03",
+        "08-04",
+        "05-02",
+        "01-07"
+      ],
+      "cited_ids": [
+        "01-07",
+        "03-01",
+        "03-03",
+        "05-02",
+        "08-04"
+      ],
+      "has_citation": true,
+      "invalid_citations": [],
+      "gold_retrieved": 0.6666666666666666,
+      "gold_cited": 0.6666666666666666,
+      "any_gold_cited": true,
+      "validation_warning": false,
+      "answer_words": 328,
+      "public_sources": 5,
+      "judge": {
+        "faithfulness": 5,
+        "citation_accuracy": 5,
+        "relevance": 5,
+        "actionability": 5,
+        "uncertainty_handling": 5,
+        "fabricated_sources": false,
+        "unsupported_claims": []
+      },
+      "answer": "What seems problematic\n- Assuming the settings page presents all 60 options, including rarely used advanced ones, at once to all users without differentiation, likely overwhelming especially less experienced or infrequent users.\n- The flat presentation with equal prominence of all options may cause decision paralysis or difficulty prioritizing what to adjust first.\n- Rarely used or advanced options may distract or confuse users who only need common settings.\n\nWhy it matters\n- According to Hick’s Law, more choices increase decision time and uncertainty, reducing efficiency and satisfaction [K2].\n- Presenting many options with equal visual weight makes it harder for users to identify what is most important or relevant now [K3].\n- Progressive disclosure reduces initial complexity while preserving full capability by showing advanced or infrequent controls only on demand [K1].\n- Minimizing unnecessary input or visible options reduces cognitive load and errors [K4].\n- Supporting both novice and experienced users requires balancing simplicity and flexibility, often via progressive disclosure and shortcuts [K5].\n\nSuggested improvements\n- Apply progressive disclosure: surface only the most common and important settings initially, and hide advanced or rarely used options behind expandable sections or “Advanced settings” toggles [K1].\n- Group related settings logically to reduce perceived complexity and help users scan efficiently [K2, K3].\n- Prioritize and visually emphasize frequently used or critical options to create a clear hierarchy and guide user attention [K3].\n- Consider deferring or hiding optional or rarely needed fields behind clear disclosure to minimize unnecessary input [K4].\n- For frequent users, provide shortcuts, saved preferences, or bulk actions to speed up repeated tasks without cluttering the main view [K5].\n- Validate which settings users actually need immediately versus those that can be delayed or accessed on demand to avoid hiding essential controls [K1, K2].\n\nRelevant sources/principles used\n- [K1] Progressive Disclosure  \n- [K2] Hick's Law and Choice Complexity  \n- [K3] Overloaded Choice and Equal Prominence  \n- [K4] Minimize Unnecessary Input  \n- [K5] Flexibility and Efficiency of Use"
+    },
+    {
+      "id": "E10",
+      "status": "completed",
+      "error": null,
+      "seconds": 7.44,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4662,
+        "cached_tokens": 0,
+        "completion_tokens": 537,
+        "llm_seconds": 7.404,
+        "cost_usd": 0.002708
+      },
+      "attempts": 1,
+      "retrieved_ids": [
+        "10-04",
+        "08-06",
+        "05-07",
+        "04-04",
+        "01-07"
+      ],
+      "cited_ids": [
+        "01-07",
+        "04-04",
+        "05-07",
+        "08-06",
+        "10-04"
+      ],
+      "has_citation": true,
+      "invalid_citations": [],
+      "gold_retrieved": 1.0,
+      "gold_cited": 1.0,
+      "any_gold_cited": true,
+      "validation_warning": false,
+      "answer_words": 309,
+      "public_sources": 5,
+      "judge": {
+        "faithfulness": 5,
+        "citation_accuracy": 5,
+        "relevance": 5,
+        "actionability": 5,
+        "uncertainty_handling": 5,
+        "fabricated_sources": false,
+        "unsupported_claims": []
+      },
+      "answer": "What seems problematic\n- Assuming the product requires admins to approve many requests individually, the UI likely forces repetitive single-item approval without batch support, causing inefficiency and frustration.\n- The current interface may lack clear multi-selection, feedback on selected items, and batch action controls.\n- There may be insufficient review or confirmation steps for bulk approvals, risking errors.\n- Filters or views might not be preserved, forcing repeated setup for recurring tasks.\n\nWhy it matters\n- Repeated manual approval of many items increases time spent, user fatigue, and error risk [K1, K2].\n- Lack of multi-selection and batch actions leads to unnecessary repetitive work and inefficiency [K1, K5].\n- Without clear review and confirmation, users may make mistakes on consequential approvals [K3].\n- Losing filter or view state forces users to redo work, increasing frustration and slowing workflow [K2, K4].\n- Supporting both novice and experienced users with flexible UI improves overall efficiency and satisfaction [K5].\n\nSuggested improvements\n- Implement explicit multi-selection of requests with visible selection count and clear indication of selected items [K1].\n- Provide batch approval actions near the selection controls, with preview or summary of changes before submission [K1, K3].\n- Include a concise review step allowing users to inspect and edit selections before final approval, especially if approvals have significant consequences [K3].\n- Preserve filter and sorting state across sessions or when navigating between views to reduce repeated setup [K2, K4].\n- Support shortcuts or power-user features for frequent admins while keeping the basic approval path simple and learnable [K5].\n- Avoid batch actions only if each request truly requires independent judgment; otherwise, batch processing is beneficial [K1].\n\nRelevant sources/principles used\n- [K1] Bulk Selection and Batch Actions  \n- [K2] Repeated or Redundant User Work  \n- [K3] Review, Confirmation, and Safe Submission  \n- [K4] Filtering and Refinement  \n- [K5] Flexibility and Efficiency of Use"
+    },
+    {
+      "id": "E11",
+      "status": "completed",
+      "error": null,
+      "seconds": 6.73,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4723,
+        "cached_tokens": 0,
+        "completion_tokens": 484,
+        "llm_seconds": 6.668,
+        "cost_usd": 0.00265
+      },
+      "attempts": 1,
+      "retrieved_ids": [
+        "07-05",
+        "06-04",
+        "06-05",
+        "06-06",
+        "07-01"
+      ],
+      "cited_ids": [
+        "06-04",
+        "07-01",
+        "07-05"
+      ],
+      "has_citation": true,
+      "invalid_citations": [],
+      "gold_retrieved": 1.0,
+      "gold_cited": 1.0,
+      "any_gold_cited": true,
+      "validation_warning": false,
+      "answer_words": 275,
+      "public_sources": 5,
+      "judge": {
+        "faithfulness": 5,
+        "citation_accuracy": 5,
+        "relevance": 5,
+        "actionability": 5,
+        "uncertainty_handling": 5,
+        "fabricated_sources": false,
+        "unsupported_claims": []
+      },
+      "answer": "What seems problematic\n- The custom dropdown likely relies on mouse hover or pointer interaction and does not support keyboard-only operation, making it inaccessible to users who cannot or prefer not to use a mouse [K1, K2].\n- The dropdown may lack proper focus management and keyboard event handling, preventing users from opening, navigating, and selecting options via keyboard [K2].\n\nWhy it matters\n- Keyboard access is essential for users with motor disabilities, screen reader users, and power users who rely on keyboard shortcuts; without it, these users cannot operate the dropdown [K2].\n- Relying on hover or pointer-only interactions excludes touch and keyboard users, violating accessibility standards and reducing usability for a broad audience [K1, K2].\n- Poor keyboard support can cause focus traps, unpredictable focus order, or invisible focus indicators, further degrading the experience [K2].\n\nSuggested improvements\n- Implement keyboard operability following established ARIA authoring practices for dropdowns, including using semantic elements or ARIA roles, managing focus logically, and providing visible focus indicators [K2].\n- Ensure that all dropdown functionality (open, close, navigate options, select) can be performed with keyboard alone, typically using Tab, Enter, Space, and arrow keys [K2].\n- Avoid relying solely on hover to reveal dropdown content; pair hover with focus or keep critical controls persistently visible or accessible via keyboard [K1].\n- Test the dropdown with keyboard-only navigation and screen readers to verify accessibility.\n- Consider using platform-standard dropdown controls or patterns unless a custom design significantly improves the experience, to meet user expectations and reduce complexity [K5].\n\nRelevant sources/principles used\n- [K1] Do Not Depend on Hover  \n- [K2] Keyboard Access and Focus  \n- [K5] Prefer Platform-Conventional Interaction"
+    },
+    {
+      "id": "E12",
+      "status": "completed",
+      "error": null,
+      "seconds": 7.52,
+      "usage": {
+        "chat_calls": 3,
+        "embedding_calls": 1,
+        "prompt_tokens": 4635,
+        "cached_tokens": 0,
+        "completion_tokens": 540,
+        "llm_seconds": 7.466,
+        "cost_usd": 0.002703
+      },
+      "attempts": 1,
+      "retrieved_ids": [
+        "07-06",
+        "06-08",
+        "01-01",
+        "08-03",
+        "04-02"
+      ],
+      "cited_ids": [
+        "01-01",
+        "06-08",
+        "07-06"
+      ],
+      "has_citation": true,
+      "invalid_citations": [],
+      "gold_retrieved": 1.0,
+      "gold_cited": 1.0,
+      "any_gold_cited": true,
+      "validation_warning": false,
+      "answer_words": 339,
+      "public_sources": 5,
+      "judge": {
+        "faithfulness": 5,
+        "citation_accuracy": 5,
+        "relevance": 5,
+        "actionability": 5,
+        "uncertainty_handling": 5,
+        "fabricated_sources": false,
+        "unsupported_claims": []
+      },
+      "answer": "What seems problematic\n- Assuming the product uses success toasts that auto-dismiss after 2 seconds, which may be too brief for many users to read and process the message fully.\n- The short duration likely does not accommodate users with slower processing speeds, motor impairments, distractions, or those relying on assistive technologies.\n- The notification may be purely visual and disappear quickly, making it hard for users to perceive or confirm the success status.\n\nWhy it matters\n- Important feedback about the success of an action must be perceivable and remain visible long enough for users to understand it; otherwise, users may be uncertain if their action succeeded or not [K1, K3].\n- Auto-dismissing notifications on short timers can create unnecessary time pressure and exclude users who need more time to read or act on the information [K1].\n- If the notification is only visual and disappears quickly, users with assistive technologies may miss it, reducing accessibility and usability [K2].\n- Lack of persistent and perceivable status feedback can reduce user confidence and increase errors or repeated actions [K3].\n\nSuggested improvements\n- Increase the duration that success toasts remain visible, or better, keep them persistent until the user explicitly dismisses them to avoid time pressure [K1].\n- Provide an explicit close or dismiss control on the toast so users can control when to remove it [K1].\n- Use appropriate ARIA status roles or live regions so that assistive technologies announce the success message without moving focus or requiring user hunting [K2].\n- Avoid auto-dismissal if the success message conveys important information that users need to read or act upon [K1, K2].\n- If timing constraints are necessary (e.g., real-time tasks), make the countdown visible and allow users to pause or extend the toast display [K1].\n- Ensure the toast clearly communicates the success state immediately after the action to maintain visibility of system status [K3].\n\nRelevant sources/principles used\n- [K1] Avoid Unnecessary Time Pressure and Auto-Dismiss  \n- [K2] Accessible Status and Dynamic Updates  \n- [K3] Visibility of System Status"
+    }
+  ],
+  "summary": {
+    "triage_accuracy": 1.0,
+    "triage_accuracy_completed": 1.0,
+    "triage_accuracy_needs_clarification": 1.0,
+    "triage_accuracy_rejected": 1.0,
+    "triage_errors": 0,
+    "cost_per_rejected": 0.000207,
+    "chat_calls_per_rejected": 0.7,
+    "cost_per_needs_clarification": 0.00031,
+    "chat_calls_per_needs_clarification": 1,
+    "e2e_completed_rate": 1.0,
+    "e2e_errors": 0,
+    "latency_mean_s": 7.27,
+    "latency_p50_s": 7.43,
+    "latency_max_s": 8.16,
+    "chat_calls_mean": 3,
+    "prompt_tokens_mean": 4600,
+    "completion_tokens_mean": 513,
+    "cost_per_review_usd": 0.002508,
+    "generation_attempts_mean": 1,
+    "validation_warning_rate": 0.0,
+    "has_citation_rate": 1.0,
+    "invalid_citation_rate": 0.0,
+    "gold_retrieved_mean": 0.8556,
+    "gold_cited_mean": 0.8556,
+    "any_gold_cited_rate": 1.0,
+    "answer_words_mean": 302,
+    "judge_faithfulness": 5,
+    "judge_citation_accuracy": 5,
+    "judge_relevance": 5,
+    "judge_actionability": 5,
+    "judge_uncertainty_handling": 4.917,
+    "judge_fabricated_sources_rate": 0.0,
+    "judge_unsupported_claims_mean": 0
+  }
+}

@@ -1,26 +1,29 @@
 """Live retrieval checks: python -m scripts.test_metadata_retrieval
 
-Runs real guardrail/analysis/retrieval nodes, stopping before generation.
-If the existing context gate asks for clarification, tests retrieval separately
-without changing that gate. Uses the existing .env and collection; no writes.
+Runs the real triage and retrieval nodes (OpenAI + local Qdrant) and stops before
+generation, so no review is written. Checks that each question reaches the
+knowledge it needs: the category it is about appears in the top three, and the
+triage retrieval query is used. Uses the existing .env and collection; no writes.
 """
 
 from contextlib import ExitStack
 import json
-import os
 
 from dotenv import load_dotenv
 from openai import OpenAI
-from qdrant_client import QdrantClient, models
+from qdrant_client import QdrantClient
 
+from app.config import PROJECT_ROOT, qdrant_url
 from app.graph.product_design_graph import build_graph, initial_state
-from scripts.test_retrieval import PROJECT_ROOT, retrieve_units
 
 CASES = [
-    ("A", "My mobile signup flow has 7 steps and users abandon it.", "mobile", None),
-    ("B", "My analytics dashboard has too many charts and users cannot understand what matters.", None, "dashboards-data-visualization"),
-    ("C", "Users say my form is difficult to use with a keyboard. What should I improve?", None, "accessibility"),
-    ("D", "My flow feels confusing. What should I improve?", None, None),
+    ("A", "My mobile signup flow has 7 steps and users abandon it.", "05-forms-multistep-flows"),
+    ("B", "My analytics dashboard has too many charts and users cannot understand what matters.",
+     "11-dashboards-data-visualization"),
+    ("C", "Users say my form is difficult to use with a keyboard. What should I improve?",
+     "06-accessibility"),
+    ("D", "Users click Export and nothing seems to happen for 20 seconds, so they click again.",
+     "01-ux-heuristics"),
 ]
 
 
@@ -29,50 +32,27 @@ def main():
     failures = []
     with ExitStack() as stack:
         client = stack.enter_context(OpenAI(timeout=60, max_retries=2))
-        qdrant = QdrantClient(url=os.getenv("QDRANT_URL") or "http://localhost:6333",
-                              timeout=30, check_compatibility=False)
+        qdrant = QdrantClient(url=qdrant_url(), timeout=30, check_compatibility=False)
         stack.callback(qdrant.close)
         graph = build_graph(client, qdrant)
-        for name, query, platform, category in CASES:
+        for name, query, category in CASES:
             try:
                 state = initial_state(query)
-                nodes = []
                 for event in graph.stream(state, stream_mode="updates",
-                                          interrupt_before=["generate_review", "clarify_context"]):
-                    for node, update in event.items():
-                        nodes.append(node)
-                        state.update(update)
-                assert state["input_allowed"], "Scope rejection"
-                assert state["detected_platform"] == platform, state["detected_platform"]
-                assert state["detected_category"] == category, state["detected_category"]
-                if not state["context_sufficient"]:
-                    print(f"{name}: existing graph requests clarification; checking retrieval independently.", flush=True)
-                    debug = {}
-                    points = retrieve_units(query, client, qdrant, models, metadata_context=state, debug=debug)
-                    state.update(debug)
-                    items = [p.payload for p in points]
-                else:
-                    items = state["retrieved_knowledge"]
-                assert len(items) == 5, len(items)
-                if name == "A":
-                    assert state["retrieval_filters_applied"]["applies_to"] == {"text": "mobile"}
-                    assert any("forms" in p["category"] for p in items), "Lost general flow guidance"
-                elif name in ("B", "C"):
-                    assert any(category in p["category"] for p in items[:3]), "Category missing from top three"
-                else:
-                    assert state["retrieval_filters_applied"] == {}
-                    assert state["retrieval_fallback_used"]
-                    baseline = retrieve_units(query, client, qdrant, models)
-                    assert [p["title"] for p in items] == [p.payload["title"] for p in baseline]
-                print(f"{name}: PASS; nodes={nodes}", flush=True)
-                print(json.dumps({k: state[k] for k in (
-                    "detected_platform", "detected_category", "retrieval_filters_applied",
-                    "retrieval_fallback_used", "retrieval_fallback_reason")}), flush=True)
-                for p in items:
-                    print(f"  {p['title']} | {p['category']} | {p['evidence_level']}", flush=True)
+                                          interrupt_before=["generate_review"]):
+                    for _node, update in event.items():
+                        state.update(update or {})
+                assert state["input_allowed"] and state["context_sufficient"], "not routed to review"
+                units = state["retrieved_knowledge"]
+                assert len(units) == 5, len(units)
+                assert len(state["retrieval_queries"]) == 2, state["retrieval_queries"]
+                assert any(u["category"] == category for u in units[:3]), "category not in top 3"
+                print(f"{name}: PASS; queries={json.dumps(state['retrieval_queries'])}", flush=True)
+                for u in units:
+                    print(f"  [{u['label']}] {u['id']} {u['title']} ({u['score']})", flush=True)
             except Exception as exc:
                 failures.append(name)
-                print(f"{name}: FAIL ({type(exc).__name__})", flush=True)
+                print(f"{name}: FAIL ({type(exc).__name__}: {exc})", flush=True)
     return 1 if failures else 0
 
 

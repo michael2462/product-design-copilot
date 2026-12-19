@@ -1,0 +1,12 @@
+{"id": "E01", "query": "Our mobile checkout has a 4-step form and users drop off at the payment step. What should we change?", "gold": ["05-02", "05-05", "05-06", "05-07", "07-02"]}
+{"id": "E02", "query": "The empty state of our dashboard confuses new users. How should we design it?", "gold": ["04-05", "04-01"]}
+{"id": "E03", "query": "Our signup asks for too much information upfront. How do we reduce the friction?", "gold": ["05-02", "05-04", "03-01"]}
+{"id": "E04", "query": "My mobile signup flow has 7 steps and users abandon it. What should I improve?", "gold": ["05-05", "05-06", "05-02"]}
+{"id": "E05", "query": "People accidentally delete projects and there is no way to get them back. How should we fix this?", "gold": ["08-05", "01-03", "01-05"]}
+{"id": "E06", "query": "Our AI assistant confidently gives wrong answers and users trust it too much. What should we change in the UX?", "gold": ["09-02", "09-01", "09-07"]}
+{"id": "E07", "query": "Our executive dashboard has 40 metrics on one screen and nobody knows what matters. How should we redesign it?", "gold": ["11-03", "11-02", "08-04"]}
+{"id": "E08", "query": "We show form errors only by turning the field border red. Is that a problem?", "gold": ["06-02", "06-07", "05-03"]}
+{"id": "E09", "query": "Our settings page shows 60 options at once, including rarely used advanced ones. How do we simplify it?", "gold": ["03-01", "03-02", "08-04"]}
+{"id": "E10", "query": "Admins need to approve 200 requests one by one in our back-office tool. How should the UI support this?", "gold": ["10-04"]}
+{"id": "E11", "query": "Our custom dropdown can't be operated without a mouse. What should we do?", "gold": ["06-04"]}
+{"id": "E12", "query": "Success toasts disappear after 2 seconds, before users can read them. How should notifications behave?", "gold": ["07-06", "06-08"]}

@@ -6,6 +6,8 @@ every claim it makes must be traceable to a retrieved source.
 
 New here? Read **[docs/CODE_GUIDE.md](docs/CODE_GUIDE.md)**.
 Just want to run it? Follow **[docs/RUNBOOK.md](docs/RUNBOOK.md)**.
+What changed in the backend upgrade, and the numbers behind it:
+**[docs/ENGINEERING_REPORT.md](docs/ENGINEERING_REPORT.md)**.
 
 ---
 
@@ -28,15 +30,21 @@ gets one clarifying question. Neither invents an answer.
 
 * **RAG over a curated knowledge base** — 82 Markdown UX units, 11 categories,
   embedded into Qdrant; the 5 most relevant are retrieved per question.
-* **Metadata-aware retrieval** — keyword hints (accessibility, dashboards, human-AI,
-  mobile) add a Qdrant filter and small ranking bonuses, without ever hiding the best
-  semantic match.
-* **LangGraph state machine** — 9 nodes, 4 conditional routers, bounded retry.
-* **Input and output guardrails** — scope and prompt-injection control on the way in;
-  empty-answer, citation-label, grounding and nuance checks on the way out.
-* **Automatic visual research** — an n8n workflow fetches the cited source pages,
-  extracts image candidates and ranks them with OpenAI.
+* **Two-query retrieval** — the question itself plus a search query in UX vocabulary,
+  written by the triage call at no extra cost, fused with reciprocal rank fusion.
+  On 66 labelled questions the right unit is in the top 5 every time.
+* **LangGraph state machine** — 7 nodes, 2 conditional routers, bounded retry;
+  3 model calls per completed review.
+* **Guardrails** — one triage call for scope, prompt injection and vagueness on the
+  way in; a citation check in code plus one verification call (grounding, relevance,
+  scope, calibration) on the way out. All decisions use strict structured outputs.
+* **Automatic visual research** — fetches the cited source pages (SSRF-checked),
+  extracts image candidates and ranks them with one structured model call.
 * **External action** — the research can be emailed through Gmail from n8n.
+* **Operable** — readiness probe, request IDs, one JSON log line per request with
+  tokens, cost and node timings, rate limits, gunicorn in Docker.
+* **Measured** — an evaluation harness in `eval/` with labelled datasets for retrieval,
+  triage, end-to-end answers and visual research.
 * **Conversation UI** — plain HTML/CSS/JS, no build step.
 
 ---
@@ -50,12 +58,12 @@ Browser (chat UI)
 Flask API  app/api.py ─────────────┐
       │  /review                   │  /visual-research
       ▼                            ▼
-LangGraph workflow            n8n workflow (:5678)
-      │                            │
- ┌────┴────┐                  ┌────┴────┐
- ▼         ▼                  ▼         ▼
-OpenAI   Qdrant            OpenAI     Gmail
-(embed + (82 units,        (ranking)  (send)
+LangGraph workflow            app/research (Python)
+      │                            │                    email only
+ ┌────┴────┐                       ├──────────────► n8n workflow (:5678) → Gmail
+ ▼         ▼                       ▼
+OpenAI   Qdrant                 OpenAI
+(embed + (82 units,             (ranking)
  chat)   cosine search)
 ```
 
@@ -65,9 +73,10 @@ Full detail, including the graph diagram and failure handling:
 | Endpoint | What it does |
 |---|---|
 | `GET /` | the chat UI |
-| `GET /health` | liveness probe |
-| `POST /review` | runs the LangGraph workflow: guardrail → context analysis → RAG retrieval from Qdrant → generation → output guardrail → evaluation, with a bounded retry loop |
-| `POST /visual-research` | forwards to the n8n workflow, which fetches source pages, extracts visual candidates, ranks them with OpenAI, optionally emails the result via Gmail, and returns structured JSON |
+| `GET /health` | liveness probe, always `{"status":"ok"}` |
+| `GET /ready` | readiness: OpenAI key present, Qdrant reachable, collection populated (503 otherwise) |
+| `POST /review` | runs the LangGraph workflow: triage → two-query retrieval from Qdrant → generation → verification, with one bounded retry |
+| `POST /visual-research` | fetches the cited source pages, extracts visual candidates, ranks them with one model call, optionally emails the result through n8n + Gmail, and returns structured JSON (`VISUAL_RESEARCH_ENGINE=n8n` runs the whole research in n8n instead) |
 
 ---
 
@@ -79,11 +88,12 @@ Full detail, including the graph diagram and failure handling:
 | Vector database | Qdrant 1.19 (Docker) |
 | Embeddings | OpenAI `text-embedding-3-small`, 1536 dims, cosine |
 | Language model | OpenAI `gpt-4.1-mini` |
-| API | Flask 3 |
+| API | Flask 3, served by gunicorn in Docker |
 | Automation / external action | n8n + Gmail |
 | Frontend | HTML, CSS, vanilla JS (no framework, no build) |
 | Packaging | Docker + Docker Compose |
-| Tests | `unittest` — 20 offline tests, plus live checks |
+| Tests | `unittest` — 77 offline tests in `tests/`, 19 legacy offline tests, live checks |
+| Evaluation | `eval/` — labelled datasets, retrieval metrics, LLM judge, before/after results |
 
 ---
 
@@ -91,27 +101,39 @@ Full detail, including the graph diagram and failure handling:
 
 ```
 app/
-  api.py                      Flask API: /, /health, /review, /visual-research
+  api.py                      Flask API: /, /health, /ready, /review, /visual-research
+  config.py                   every constant and environment variable
+  security.py                 public-URL (SSRF) check, rate limiter
+  observability.py            request IDs, JSON logs, token and cost accounting
+  rag/
+    llm.py                    model-call helpers (text, strict structured output)
+    prompts.py                every prompt and output schema of the review flow
+    retrieval.py              embed, search Qdrant, reciprocal rank fusion
   graph/
-    product_design_graph.py   LangGraph state machine (9 nodes, 4 routers)
-    retrieval_metadata.py     keyword hints + soft ranking (no model calls)
+    product_design_graph.py   LangGraph state machine (7 nodes, 2 routers)
+    retrieval_metadata.py     keyword hints shown in the response metadata
+  research/
+    fetch.py                  safe page and image fetching, caches
+    extract.py                image candidates from HTML
+    service.py                shortlist, rank, email hand-off
   templates/index.html        chat UI page
   static/                     styles.css, app.js
 knowledge-base/               82 UX knowledge units in 11 categories
+tests/                        offline unit and integration tests (fakes, no network)
+eval/                         evaluation harness, datasets, results
 scripts/
   ingest_knowledge_base.py    Markdown → embeddings → Qdrant
-  test_retrieval.py           retrieval layer (imported by the app)
-  test_rag_answer.py          generation layer (imported by the app)
-  test_*.py                   offline and live tests
+  test_retrieval.py           retrieval CLI (thin wrapper over app.rag.retrieval)
+  test_rag_answer.py          plain-RAG CLI (no graph)
+  test_*.py                   legacy offline tests and live checks
   export_*.py                 regenerate the diagrams and the specification PDF
 n8n/                          exported visual-research workflow (JSON)
-docs/                         guides, diagrams, specification
+docs/                         guides, diagrams, specification, engineering report
 ```
 
-> **Two names to know.** `scripts/test_retrieval.py` and `scripts/test_rag_answer.py`
-> are **production code**, not throwaway tests — the app imports `retrieve_units`,
-> `PROJECT_ROOT`, `LLM_MODEL`, `SYSTEM_INSTRUCTION` and `build_context` from them. The
-> names are historical and are kept so nothing breaks. Do not rename them.
+> `scripts/test_retrieval.py` and `scripts/test_rag_answer.py` used to be production
+> code that the app imported. The logic now lives in `app/rag/`; the two scripts are
+> thin command-line wrappers that keep their old names and exports working.
 >
 > The UI lives in `app/templates/` and `app/static/` (not at the repo root) because
 > `Flask(__name__)` roots those folders inside the `app` package.
@@ -125,7 +147,7 @@ Where to change what: **[docs/PROJECT_MAP.md](docs/PROJECT_MAP.md)**
 Requires Python 3.12, Docker Desktop, n8n, and an OpenAI API key.
 
 ```powershell
-pip install -r requirements.txt
+pip install -r requirements.txt -c constraints.txt
 Copy-Item .env.example .env          # then add your OPENAI_API_KEY
 
 docker compose up -d qdrant          # vector database
@@ -136,7 +158,7 @@ curl -Method PUT http://localhost:6333/collections/product_design_knowledge `
   -Body '{"vectors":{"size":1536,"distance":"Cosine"}}'
 python scripts/ingest_knowledge_base.py
 
-npx n8n                              # separate terminal; import + activate the workflow
+npx n8n                              # separate terminal; only needed for email
 python -m app.api                    # separate terminal
 ```
 
@@ -155,24 +177,31 @@ committed.**
 |---|---|---|---|
 | `OPENAI_API_KEY` | yes | — | embeddings and all model calls |
 | `QDRANT_URL` | no | `http://localhost:6333` | Qdrant endpoint |
-| `N8N_VISUAL_RESEARCH_WEBHOOK_URL` | no | `http://localhost:5678/webhook/product-design-visual-research` | n8n production webhook |
-| `N8N_VISUAL_RESEARCH_TIMEOUT_SECONDS` | no | `120` | timeout before `/visual-research` returns 504 |
-| `HOST` / `PORT` | no | `127.0.0.1` / `5000` | server bind; the container sets `0.0.0.0` |
+| `OPENAI_CHAT_MODEL` | no | `gpt-4.1-mini` | chat model for every call |
+| `OPENAI_TIMEOUT_SECONDS` | no | `60` | per-request timeout for OpenAI |
+| `VISUAL_RESEARCH_ENGINE` | no | `python` | `python`, or `n8n` to run the whole research in the workflow |
+| `VISUAL_RESEARCH_ALLOWED_HOSTS` | no | — | comma-separated allowlist of source sites (subdomains included) |
+| `N8N_VISUAL_RESEARCH_WEBHOOK_URL` | no | `http://localhost:5678/webhook/product-design-visual-research` | n8n production webhook (email, or the n8n engine) |
+| `N8N_VISUAL_RESEARCH_TIMEOUT_SECONDS` | no | `120` | timeout for n8n calls |
+| `RATE_LIMIT_REVIEW_PER_MINUTE` | no | `20` | per client IP; `0` disables |
+| `RATE_LIMIT_VISUAL_RESEARCH_PER_MINUTE` | no | `10` | per client IP; `0` disables |
+| `HOST` / `PORT` | no | `127.0.0.1` / `5000` | development server bind; the container sets `0.0.0.0` |
 
 ---
 
 ## Run locally
 
 ```powershell
-python -m app.api                    # http://127.0.0.1:5000
+python -m app.api                    # http://127.0.0.1:5000 (development server)
 curl http://127.0.0.1:5000/health    # {"status":"ok"}
+curl http://127.0.0.1:5000/ready     # {"status":"ready","checks":{...}}
 ```
 
 Useful single-purpose commands:
 
 ```powershell
 python scripts/test_retrieval.py "How can I improve a signup flow?"   # retrieval only
-python scripts/test_rag_answer.py "How can I improve a signup flow?"  # plain RAG, no graph
+python scripts/test_rag_answer.py "How can I improve a signup flow?"  # plain RAG, no triage or verification
 python -m app.graph.product_design_graph "My checkout has 4 steps"    # the full graph, no Flask
 ```
 
@@ -180,8 +209,9 @@ python -m app.graph.product_design_graph "My checkout has 4 steps"    # the full
 
 ## Docker
 
-Runs the Flask API and Qdrant. OpenAI and Gmail are cloud services and are not
-containerised; n8n stays external because it owns its own credential store.
+Runs the API (gunicorn, 2 processes × 8 threads) and Qdrant. OpenAI and Gmail are
+cloud services and are not containerised; n8n stays external because it owns its own
+credential store.
 
 ```powershell
 docker compose up -d --build
@@ -214,7 +244,9 @@ Notes:
 
 ## n8n
 
-`/visual-research` needs a local n8n instance on port 5678.
+n8n is needed only to **email** the research (and for `VISUAL_RESEARCH_ENGINE=n8n`).
+Without it, reviews and visual references work; the email action reports
+"Email service unavailable".
 
 ```powershell
 npx n8n                              # UI at http://localhost:5678
@@ -224,21 +256,25 @@ Then, in the n8n UI:
 
 1. **Import** `n8n/product-design-visual-research.json` (Workflows → Import from File).
 2. **Attach credentials** — the export ships credential *names* only, never secrets:
-   * `Rank with OpenAI` → an **OpenAI** credential
    * `Send Research Email` → a **Gmail OAuth2** credential
+   * `Rank with OpenAI` → an **OpenAI** credential (only used by the n8n engine)
 3. **Activate** the workflow, so the production webhook goes live at
    `http://localhost:5678/webhook/product-design-visual-research`.
 
 The workflow must stay **Active** — Flask always calls the production path.
+Re-import the JSON after pulling changes: the send-only branch (`Examples Supplied?`)
+that the Python engine relies on for email was added in the upgrade.
 
 ---
 
 ## Testing
 
-Offline (no OpenAI, no Qdrant, no n8n) — **20 tests**:
+Offline (no OpenAI, no Qdrant, no n8n, no network):
 
 ```powershell
-python -m unittest scripts.test_api scripts.test_visual_research_api scripts.test_metadata_retrieval_rules -v
+python -m unittest discover -s tests -t .                                                       # 77 tests
+python -m unittest scripts.test_api scripts.test_visual_research_api scripts.test_metadata_retrieval_rules   # 19 legacy tests
+node --check app/static/app.js
 ```
 
 Live (needs the real services running):
@@ -246,7 +282,15 @@ Live (needs the real services running):
 ```powershell
 python -m scripts.test_api_live                   # real graph: OpenAI + Qdrant
 python -m scripts.test_metadata_retrieval         # real retrieval quality
-python -m scripts.test_visual_research_live       # real Flask -> n8n
+python -m scripts.test_visual_research_live       # real Flask on :5000 -> research
+```
+
+Evaluation (real services, costs a few cents; see [eval/README.md](eval/README.md)):
+
+```powershell
+python eval/retrieval_eval.py --strategies production,production_rewrite
+python eval/system_eval.py --label my-run
+python eval/visual_eval.py --engines python
 ```
 
 ---
@@ -255,6 +299,7 @@ python -m scripts.test_visual_research_live       # real Flask -> n8n
 
 | Document | What it is for |
 |---|---|
+| [docs/ENGINEERING_REPORT.md](docs/ENGINEERING_REPORT.md) | the backend upgrade: original weaknesses, decisions, before/after measurements, limitations |
 | [docs/CODE_GUIDE.md](docs/CODE_GUIDE.md) | what every folder and file does, the full code flow, what is AI and what is not, and RAG / LangGraph / n8n explained for this project |
 | [docs/RUNBOOK.md](docs/RUNBOOK.md) | step-by-step setup and run guide for Windows + PowerShell, with troubleshooting |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | architecture, flows, security, failure handling, and why each technology was chosen |
@@ -265,7 +310,8 @@ python -m scripts.test_visual_research_live       # real Flask -> n8n
 | [docs/diagram_architecture.png](docs/diagram_architecture.png) | system diagram (source: `diagram_architecture.mmd`) |
 | [docs/langgraph_visualization.png](docs/langgraph_visualization.png) | the review workflow, rendered from the compiled graph |
 | `app/graph/GUARDRAILS.md` | guardrail design notes |
-| `app/graph/METADATA_RETRIEVAL.md` | metadata retrieval design notes |
+| `app/graph/METADATA_RETRIEVAL.md` | retrieval design notes: what was measured, what was kept |
+| [eval/README.md](eval/README.md) | how to run the evaluation and read its results |
 | `knowledge-base/ALL_KB_REVIEW.md` | the full review record of all 82 knowledge units |
 
 Regenerate the artifacts:
@@ -289,7 +335,10 @@ python -m scripts.export_specification_pdf      # docs/system_specification.pdf
   material.
 * API errors never return stack traces, provider messages or upstream response bodies;
   only the exception *type* is logged.
-* Both guardrails treat user text as data, never as instructions.
+* Every prompt treats user text and fetched page text as data, never as instructions.
+* Source URLs are checked against private, loopback, link-local and internal
+  addresses before every fetch and every redirect (SSRF).
+* Request bodies are capped at 64 KB; both expensive endpoints are rate-limited.
 
 ---
 
@@ -299,12 +348,17 @@ python -m scripts.export_specification_pdf      # docs/system_specification.pdf
   material rather than nothing, so the answer can be generic.
 * **No conversation memory** — each question is independent; follow-ups do not inherit
   context, and nothing is persisted between page loads.
-* **Latency** — a review makes several model calls, so it takes roughly 10–30 seconds.
+* **Latency** — a review makes three model calls and takes about 7–9 seconds
+  (12 labelled questions: mean 7.3 s, max 8.2 s), plus a few seconds for the
+  visual references.
 * **Visual extraction is best-effort** — it depends on how each source page is built,
   and some sites block image hotlinking (the UI then shows the link without a
   preview).
-* **n8n must be running and Active** for visual research; without it the review still
-  works and the UI says the references could not be loaded.
-* **No authentication** — this is a local demo, not a deployed multi-user service.
-* **No automated retrieval-quality metric** — retrieval is checked by live scripts and
-  by reading the output, not scored against a fixed evaluation set.
+* **n8n must be running and Active** to email the research; without it the review and
+  the visual references still work.
+* **No authentication** — this is a local demo, not a deployed multi-user service. The
+  rate limiter counts per process, so under gunicorn the effective limit is per
+  worker.
+* **Small evaluation sets** — 66 retrieval questions, 42 triage questions, 12
+  end-to-end and 12 visual requests. Enough to catch regressions and compare designs,
+  not to claim precise rates.

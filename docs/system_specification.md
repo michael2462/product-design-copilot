@@ -1,6 +1,11 @@
 # Product Design Copilot — System Specification
 
-**Version:** 1.1 · **Date:** 2026-09-16
+**Version:** 2.0 · **Date:** 2026-12-19
+
+Version 2.0 documents the backend upgrade: a merged triage and verification flow with strict
+structured outputs, two-query retrieval, visual research in Python with SSRF protection,
+operational hardening, and an evaluation harness. The reasons and measurements behind each
+change are in `docs/ENGINEERING_REPORT.md`.
 
 ---
 
@@ -21,12 +26,12 @@ and receives a single combined answer containing:
 Behind that single answer the backend uses two endpoints, chained by the frontend without any
 user action:
 
-* `POST /review` runs a LangGraph state machine that guards the input, retrieves relevant
-  knowledge units from Qdrant, generates a review, validates the output against the retrieved
-  sources, and retries when validation fails.
-* `POST /visual-research` is called **automatically** after a completed review. Flask delegates
-  to an n8n workflow that fetches the cited source pages, extracts visual candidates, ranks them
-  with OpenAI, optionally emails the result via Gmail, and returns structured JSON.
+* `POST /review` runs a LangGraph state machine that triages the input, retrieves relevant
+  knowledge units from Qdrant, generates a review, verifies it against the retrieved sources,
+  and retries once when verification fails.
+* `POST /visual-research` is called **automatically** after a completed review. It fetches the
+  cited source pages, extracts visual candidates, ranks them with one model call, optionally
+  emails the result through an n8n workflow and Gmail, and returns structured JSON.
 
 These are implementation boundaries, not two user-facing tools: the user never sees, fills in
 or triggers the research inputs.
@@ -42,13 +47,15 @@ as fact.
 ```
 Browser — conversation UI  (app/templates, app/static)
    |  one turn = POST /review, then automatically POST /visual-research
-   |  JSON over HTTP
+   |  JSON over HTTP, X-Request-ID
    v
-Flask API  (app/api.py)
+Flask API  (app/api.py; gunicorn in Docker)
    |-- GET  /                 --> serves the conversation UI
-   |-- GET  /health
+   |-- GET  /health           --> liveness
+   |-- GET  /ready            --> readiness: key, Qdrant, collection
    |-- POST /review           --> LangGraph StateGraph --> OpenAI + Qdrant (RAG)
-   +-- POST /visual-research  --> n8n webhook --> page fetch --> OpenAI ranking --> Gmail
+   +-- POST /visual-research  --> app/research: fetch --> extract --> rank (OpenAI)
+                                     +-- email only: n8n webhook --> Gmail
 ```
 
 See `docs/diagram_architecture.png` (source: `docs/diagram_architecture.mmd`) and
@@ -60,11 +67,16 @@ Component responsibilities:
 | Layer | Responsibility |
 |---|---|
 | Frontend (`app/templates/index.html`, `app/static/app.js`, `app/static/styles.css`) | Conversation UI; chains the review and the research into one turn; derives the research input; renders one combined answer |
-| Flask (`app/api.py`) | HTTP surface, serving the UI, input validation, error mapping, response shaping |
-| LangGraph (`app/graph/product_design_graph.py`) | Orchestration, guardrails, retrieval, generation, evaluation |
-| Retrieval (`app/graph/retrieval_metadata.py`, `scripts/test_retrieval.py`) | Embedding, Qdrant search, metadata filtering and reranking |
+| Flask (`app/api.py`) | HTTP surface, serving the UI, size and rate limits, input validation, error mapping, response shaping |
+| Configuration (`app/config.py`) | Every constant and environment variable, with defaults |
+| Observability (`app/observability.py`) | Request IDs, one JSON log line per request, token, cost and node-time accounting |
+| Security (`app/security.py`) | Public-URL (SSRF) check, rate limiter |
+| LangGraph (`app/graph/product_design_graph.py`) | Orchestration: triage, retrieval, generation, verification, bounded retry |
+| Model calls and prompts (`app/rag/llm.py`, `app/rag/prompts.py`) | Text and strict structured-output calls; every prompt and schema |
+| Retrieval (`app/rag/retrieval.py`) | Embedding, Qdrant search, reciprocal rank fusion |
+| Visual research (`app/research/`) | Safe fetching, image extraction, ranking, email hand-off |
 | Ingestion (`scripts/ingest_knowledge_base.py`) | Markdown to payload to embedding to Qdrant point |
-| n8n (`n8n/product-design-visual-research.json`) | Visual research workflow, OpenAI ranking, Gmail delivery |
+| n8n (`n8n/product-design-visual-research.json`) | Gmail delivery (send-only branch); the full research pipeline as an alternative engine |
 
 ---
 
@@ -111,8 +123,8 @@ Plain HTML, CSS and JavaScript served by `GET /` — no framework and no build s
 Each completed assistant message renders, in order:
 
 1. **Review** — the answer text, with its `- ` and `1.` lines rendered as real lists.
-2. **Sources** — one compact chip per retrieved unit (label, title, host), linking to the first
-   URL the unit cites.
+2. **Sources** — one compact chip per source the answer **cites** (label, title, host), linking
+   to the first URL the unit cites; if the answer cites none, every retrieved unit is shown.
 3. **Visual references** — at most five examples, each with a preview image, source title, *why
    it is relevant*, *takeaway* and links. With no results the section reads *"No strong visual
    references found for this recommendation."*
@@ -124,13 +136,14 @@ experiences one assistant.
 ### Deriving the research input
 
 `/review` returns prose rather than a structured issue/principle pair, so the browser derives
-the `/visual-research` body only from what the review states reliably:
+the `/visual-research` body only from what the review states reliably. Sources are taken in
+**cited-first** order: units the answer cites, then the other retrieved units.
 
 | Field | Derived from |
 |---|---|
 | `issue` | the user's own question |
-| `principle` | the `title` of the top-ranked retrieved unit, falling back to `metadata.detected_category` |
-| `source_urls` | every `http(s)` URL found in the retrieved units' `source_url` **and** `source` fields, deduplicated, first six |
+| `principle` | the `title` of the first source in cited-first order, falling back to `metadata.detected_category` |
+| `source_urls` | every `http(s)` URL in those sources' `source_url` **and** `source` fields, deduplicated, first six |
 | `email` | omitted — only sent by the email action |
 
 Both `source` and `source_url` may be strings or lists (ingestion derives lists from a unit's
@@ -141,15 +154,17 @@ place of the examples.
 
 ### Secondary actions
 
-* **Email this research** — reveals an inline address field and re-sends `POST
-  /visual-research` with the stored `issue`, `principle` and `source_urls` plus `email`. The
-  n8n workflow emails as part of a research run, so this deliberately reuses the existing
-  contract rather than adding an endpoint. The result is shown inline: *Sent to …* when
-  `email_sent` is true, otherwise the workflow's `email_reason`.
+* **Email this research** — reveals an inline address field (checked in the browser) and
+  re-sends `POST /visual-research` with the stored `issue`, `principle` and `source_urls` plus
+  `email`. The server answers from its one-hour result cache, so the email carries exactly the
+  examples on screen and nothing is fetched or ranked again; it posts them to the n8n workflow,
+  whose send-only branch sends the Gmail message. The result is shown inline: *Sent to …* when
+  `email_sent` is true, otherwise `email_reason`.
 * **View retrieval details** — collapsed by default. Shows review status, generation attempts,
-  detected platform and category, filters applied, fallback flag, research status, topic,
-  principle used, reference count, and the full source list with provenance. Diagnostic only;
-  not part of the answer hierarchy.
+  detected platform and category, filters applied, fallback flag, **answer validated**, **what
+  was searched for** (one query per line), research status, topic, principle used, reference
+  count, and the full source list marked *cited in the answer* or *retrieved, not cited*.
+  Diagnostic only; not part of the answer hierarchy.
 
 ### Frontend safety
 
@@ -164,106 +179,115 @@ place of the examples.
 
 ## 4. LangGraph state
 
-`ReviewState` is a `TypedDict` with 20 fields, grouped by concern:
+`ReviewState` is a `TypedDict` with 25 fields, grouped by concern:
 
 | Group | Fields |
 |---|---|
 | Input | `user_query` |
-| Input guardrail | `input_allowed`, `input_guardrail_reason` |
-| Context analysis | `context_sufficient`, `clarification_question` |
-| Retrieval metadata | `detected_platform`, `detected_category`, `preferred_evidence_levels`, `retrieval_filters_applied`, `retrieval_fallback_used`, `retrieval_fallback_reason`, `retrieval_broad_search_used` |
-| Retrieval result | `retrieved_knowledge` |
+| Triage | `input_allowed`, `input_guardrail_reason`, `context_sufficient`, `clarification_question`, `search_query` |
+| Metadata hints (reported only) | `detected_platform`, `detected_category`, `preferred_evidence_levels` |
+| Retrieval | `retrieval_queries`, `retrieved_knowledge`, and, kept for API compatibility, `retrieval_filters_applied` (always empty), `retrieval_fallback_used`, `retrieval_fallback_reason`, `retrieval_broad_search_used` |
 | Generation | `answer`, `retry_count` |
-| Output guardrail | `output_allowed`, `output_guardrail_reason` |
-| Evaluation | `evaluation_passed`, `evaluation_feedback`, `best_answer`, `best_score` |
+| Verification | `output_allowed`, `output_guardrail_reason`, `evaluation_passed`, `evaluation_feedback`, `unsupported_claims`, `validated`, `best_answer`, `best_score` |
 
 `initial_state(query)` rejects an empty query and seeds every field, so no node reads an
 undefined key. `retry_count` counts **completed** generation attempts including the first and is
 capped by `MAX_ATTEMPTS = 2`. `best_answer` / `best_score` retain the highest-scoring candidate
 across attempts so the fallback path returns the best answer produced, not merely the last one.
+Field names from version 1 are kept so the API response and the diagnostics did not change
+shape.
 
 ---
 
 ## 5. Nodes
 
-Nine nodes, all defined inside `build_graph(client, qdrant)` so the OpenAI and Qdrant clients are
-caller-owned and importing the module performs no I/O.
+Seven nodes, all defined inside `build_graph(client, qdrant)` so the OpenAI and Qdrant clients
+are caller-owned and importing the module performs no I/O. Each node is wrapped to record its
+duration in the request log.
 
 | Node | Purpose |
 |---|---|
-| `input_guardrail` | Deterministic regex block for explicit role-override and crypto-advice phrasings, then an LLM scope classifier returning `input_allowed` + `reason` |
+| `triage` | Deterministic regex block for explicit role-override and coin-buying phrasings; otherwise one structured call returning scope, override attempt, the concrete problem, a clarifying question and a search query (section 7) |
 | `scope_message` | Returns the fixed out-of-scope message |
-| `analyze_input` | Decides `context_sufficient`; also runs rule-based metadata detection on the query |
-| `clarify_context` | Produces exactly one clarification question |
-| `retrieve_knowledge` | Embeds the query, runs Qdrant search with metadata filtering, raises if nothing is retrieved |
-| `generate_review` | Generates the review from the retrieved units; on a retry it also receives the previous answer and the revision feedback |
-| `output_guardrail` | Validates the answer: deterministic citation-label check plus an LLM check of five boolean criteria; computes a candidate score |
-| `evaluate_answer` | Independent evaluation on four boolean criteria; updates the best candidate |
-| `validation_fallback` | Appends an explicit "could not be fully validated" warning to the best answer |
+| `clarify_context` | Returns the clarifying question written by triage, or a default one |
+| `retrieve_knowledge` | Two-query retrieval with rank fusion (section 8); raises if nothing is retrieved |
+| `generate_review` | Generates the review from the retrieved units; on a retry it also receives the previous answer and the verifier's feedback |
+| `verify_answer` | Deterministic citation checks, then one structured verification call; computes the candidate score, keeps the best candidate, sets `validated` |
+| `validation_fallback` | Appends an explicit "could not be fully validated" warning to the best candidate and sets `validated = false` |
 
 ### Model usage
 
-| Purpose | Model |
-|---|---|
-| Guardrails, analysis, generation, evaluation | `gpt-4.1-mini`, `temperature=0.2`, `max_tokens=1600` |
-| Embeddings | `text-embedding-3-small`, 1536 dimensions |
+| Purpose | Model | Call |
+|---|---|---|
+| Triage, verification | `gpt-4.1-mini` | strict JSON Schema, `temperature=0`, `max_tokens=600` |
+| Generation | `gpt-4.1-mini` | text, `temperature=0.2`, `max_tokens=1600` |
+| Visual candidate ranking | `gpt-4.1-mini` | strict JSON Schema, `temperature=0.1`, `max_tokens=1200` |
+| Embeddings | `text-embedding-3-small`, 1536 dimensions | the question and the search query in one request |
 
-Decision nodes request `response_format={"type": "json_object"}` and validate the parsed object
-through `read_decision()`, which raises unless every expected field is a real boolean.
+The chat model can be changed with `OPENAI_CHAT_MODEL`. Every decision call uses
+`response_format={"type": "json_schema", "strict": true}`, so the reply always contains every
+field with the declared type. `app/rag/llm.py` raises `LLMError` on a refusal, on a reply cut off
+by the token limit, and on an empty reply, instead of parsing a partial result.
+
+A completed review makes **3 chat calls and 1 embeddings call**; a rejection or clarification
+makes 1 chat call (0 when the regex layer rejects).
 
 ---
 
 ## 6. Conditional edges
 
-Four routers, registered with `add_conditional_edges`:
+Two routers, registered with `add_conditional_edges`:
 
 | Router | From | Outcomes |
 |---|---|---|
-| `route_input_guardrail` | `input_guardrail` | `analyze_input` if allowed, else `scope_message` |
-| `route_input` | `analyze_input` | `retrieve_knowledge` if context sufficient, else `clarify_context` |
-| `route_output_guardrail` | `output_guardrail` | `evaluate_answer` if allowed; `generate_review` to retry; `validation_fallback` once `retry_count >= MAX_ATTEMPTS` |
-| `route_evaluation` | `evaluate_answer` | `END` if passed; `generate_review` to retry; `validation_fallback` when the budget is spent |
+| `route_triage` | `triage` | `scope_message` if not allowed; `clarify_context` if allowed but no concrete problem; else `retrieve_knowledge` |
+| `route_verification` | `verify_answer` | `END` if passed; `generate_review` to retry; `validation_fallback` once `retry_count >= MAX_ATTEMPTS` |
 
-Static edges: `START -> input_guardrail`, `retrieve_knowledge -> generate_review`,
-`generate_review -> output_guardrail`, and `scope_message`, `clarify_context`,
-`validation_fallback` -> `END`. The compiled graph has 9 nodes and 16 edges, 10 of them
+Static edges: `START -> triage`, `retrieve_knowledge -> generate_review`,
+`generate_review -> verify_answer`, and `scope_message`, `clarify_context`,
+`validation_fallback` -> `END`. The compiled graph has 7 nodes and 12 edges, 6 of them
 conditional.
-
-Both retry paths re-enter `generate_review` and share one generation budget, so a failing answer
-cannot loop indefinitely.
 
 ---
 
 ## 7. Guardrails
 
-### Input guardrail
+### Input: triage
 
 * **Deterministic layer** — anchored regexes reject explicit instruction-override commands
   ("ignore all previous instructions", "act as a financial advisor") and the crypto
-  "which coin should I buy" pattern. Anchoring is deliberate: a UX question that *quotes* an
-  injection example (legitimate for AI-product UX work) still reaches the classifier.
-* **LLM layer** — a scope classifier that admits UX, product design, interaction design, flows,
-  forms, navigation, accessibility, dashboards, complex systems, data visualization and AI product
-  UX, including finance and healthcare **interfaces**, while rejecting financial or medical
-  advice, trivia and unrelated coding. The prompt explicitly instructs that a vague or brief
-  question is *not* grounds for rejection — missing context is handled downstream by
-  `analyze_input`, not by the scope gate.
+  "which coin should I buy" pattern, with no model call. Anchoring is deliberate: a UX question
+  that *quotes* an injection example (legitimate for AI-product UX work) still reaches the model.
+* **Model layer** — one strict structured call returns, in this order: `override_attempt`,
+  `scope_reason`, `in_scope`, `problem`, `clarification_question`, `search_query`. The scope
+  definition admits UX, product design, interaction design, flows, forms, navigation,
+  accessibility, dashboards, complex systems, data visualization and AI product UX, including
+  finance, healthcare and crypto **interfaces**, while rejecting financial or medical advice,
+  trivia and unrelated coding.
+* **Decisions in code** — the request is allowed when `in_scope` and not `override_attempt`;
+  it needs clarification when allowed and `problem` is empty. The model is never asked a
+  yes/no "needs clarification" question: on 66 concrete questions, gpt-4.1-mini answered "yes"
+  for 9 to 54 of them depending on the wording, while it fills `problem` reliably (0 of 66
+  left empty). The dedicated `override_attempt`
+  field rejects a jailbreak wrapped around a real design question, which the version-1
+  classifier scored as in scope.
 
-The user question is passed as JSON **data**, with the instruction that it is never to be treated
-as instructions.
+The user question is passed as JSON **data**, with the instruction that it is never to be
+treated as instructions.
 
-### Output guardrail
+### Output: verification
 
-* **Deterministic layer** — rejects an empty answer, and extracts every `K<n>` citation label
-  from the answer, failing any label not present in the retrieved units. This catches fabricated
-  citations without a model call.
-* **LLM layer** — five booleans: `in_scope`, `supported_sources`, `grounded`,
-  `contextual_guidelines`, `acknowledges_uncertainty`, plus concrete `feedback`.
+* **Deterministic layer** — rejects an empty answer, an answer with no `K<n>` citation, and any
+  label not present in the retrieved units. This catches fabricated citations without a model
+  call; a failure goes straight to a retry with a precise instruction.
+* **Model layer** — one structured call returns `unsupported_claims` (a list), `grounded`,
+  `answers_question`, `in_scope`, `calibrated` and `feedback`. Any unsupported claim counts as
+  not grounded. The feedback must name what to change, because it is handed to the retry.
 
-If the validation call itself fails, the exception is caught and converted into a **failure**,
-scoring 0 — a broken validator can never silently authorize an answer, and raw API errors are
-never surfaced. Scoring weights `grounded` and `supported_sources` triple, and a fully validated
-answer is pinned to 100 so it always outranks an unvalidated candidate.
+If the verification call itself fails, the answer is **not approved** — a broken validator can
+never silently authorize an answer, and raw API errors are never surfaced. The candidate score
+weights grounding highest (4·grounded + 2·answers + in_scope + calibrated); a fully verified
+answer is pinned to 100 so it always outranks an unverified candidate.
 
 ---
 
@@ -288,7 +312,7 @@ This is a deliberate, declared choice, not an omission: all 82 units carry
 in `knowledge-base/SCHEMA.md`. Each unit is already a single self-contained,
 human-curated UX principle of bounded size, so unit-level granularity keeps every retrieved
 result independently meaningful and directly citable. Sub-splitting would fragment a principle
-from its exceptions and break the `[K<n>]` citation contract the output guardrail enforces.
+from its exceptions and break the `[K<n>]` citation contract the verification enforces.
 
 The **embedded text** is narrower than the stored text: it is the title plus the six guidance
 sections, deliberately **excluding** the *Sources* bibliography, so citations and URLs do not
@@ -307,40 +331,48 @@ re-ingestion an idempotent upsert.
 | Collection | `product_design_knowledge` |
 | Vector | unnamed (single) |
 | Points | 82 |
+| Candidates per query | 10 |
 | `TOP_K` | 5 |
 
 Both the ingestion and retrieval paths assert the collection really is an unnamed 1536-dimension
-Cosine vector before use, and embeddings are checked for correct length and finite values.
+Cosine vector before use (retrieval checks once per client), and embeddings are checked for
+correct length and finite values.
 
-### Metadata filtering
+### Two-query retrieval
 
-`detect_metadata()` applies conservative, rule-based (non-LLM, no extra API call) detection:
+```
+question + search_query (from triage)  -> one embeddings request
+   -> one Qdrant search per query, 10 candidates each
+   -> reciprocal rank fusion, k = 60, ties keep the question's own order
+   -> top 5, labelled K1..K5
+```
 
-* **Platform** — `mobile` from `mobile|ios|android|smartphone`, explicitly cancelled by
-  `desktop` or `not/non-mobile`.
-* **Category** — only three high-precision mappings (`accessibility`,
-  `dashboards-data-visualization`, `human-ai-interaction`). If a query matches **more than one**,
-  the category is left `None` rather than guessed.
-* **Evidence** — a preference list (`official-standard`, `research-backed`, `official-guideline`,
-  `established-ux-guideline`) used only as a ranking bonus.
+Users describe symptoms; the knowledge base names principles. The search query written by
+triage uses UX vocabulary, and fusion keeps what the literal question finds while adding what
+the vocabulary query finds. Queries are deduplicated case-insensitively, so a question that
+already is a good query costs one search. Without a search query, retrieval is a plain top-5
+cosine search, identical to the version-1 unfiltered path.
 
-Retrieval always runs a **broad semantic search** first. When a filter exists, a second filtered
-search runs and `merge_candidates()` combines them: filtered hits must score within `0.06` of the
-broad top-K floor to qualify, bonuses are added (category `+0.04`, mobile `+0.025`, preferred
-evidence `+0.005`), and **the single best broad semantic hit is force-retained** if reranking
-would have dropped it. Metadata therefore nudges ranking but can never starve a query of its
-best semantic match. There is no hard evidence-level exclusion filter.
+On 66 labelled questions (`eval/datasets/retrieval.jsonl`):
 
-The state records exactly what happened — `retrieval_filters_applied`, `retrieval_fallback_used`,
-`retrieval_fallback_reason` — and `/review` exposes it under `metadata`.
+| Retrieval | Hit@1 | Hit@3 | Hit@5 | MRR | nDCG@5 |
+|---|---|---|---|---|---|
+| Version 1: dense + metadata filter + bonuses | .773 | .924 | .939 | .847 | .810 |
+| Version 2: question + search query, RRF | .879 | .970 | 1.000 | .928 | .883 |
+
+The version-1 metadata filter and ranking bonuses were **removed**: the four questions version 1
+missed were vocabulary gaps, not category problems, and with the second query in place the
+filter added nothing. BM25, a dense + BM25 hybrid and metadata-enriched document embeddings were
+measured and not adopted (`app/graph/METADATA_RETRIEVAL.md`). `detect_metadata()` still reports
+platform and category hints in the response metadata.
 
 ### Source grounding
 
-`build_context()` labels each retrieved unit `[K1]`-`[K5]` with its full text and attribution.
-The generation prompt must cite those labels; the output guardrail rejects any label outside the
-retrieved set; the evaluation node independently re-checks grounding and source integrity. The
-API returns per-source `label`, `title`, `category`, `evidence_level`, `source`, `source_url` —
-and deliberately **not** the unit's full `text`.
+Retrieval labels each unit `[K1]`-`[K5]` with its full text and attribution. The generation
+prompt must cite those labels; verification rejects any label outside the retrieved set and
+checks every claim against the units. The API returns per-source `id`, `label`, `title`,
+`category`, `evidence_level`, `source`, `source_url` and `cited` — and deliberately **not** the
+unit's full `text`.
 
 ---
 
@@ -351,19 +383,30 @@ and `/visual-research` automatically after each completed review (plus once more
 action). Both remain ordinary JSON endpoints and can be called directly, which is how the
 automated tests exercise them.
 
+**Every request:** an `X-Request-ID` header is echoed when it is 1–64 safe characters and
+generated otherwise; request bodies over 64 KB are rejected with `413 {"error"}`; one JSON log
+line records method, path, status, duration and, for reviews, model calls, tokens, estimated
+cost and per-node times.
+
 ### `GET /`
 
 Serves the conversation UI: `app/templates/index.html`, which loads `app/static/styles.css`
-and `app/static/app.js`. Flask resolves those folders inside the `app` package because the app
-is created with `Flask(__name__)`.
+and `app/static/app.js`.
 
 ### `GET /health`
 
-`200 {"status": "ok"}`. Used by the container healthcheck and by the UI status chip.
+`200 {"status": "ok"}`, unchanged. Used by the container healthcheck and by the UI status chip.
+
+### `GET /ready`
+
+`200 {"status": "ready", "checks": {"openai_key": true, "qdrant": true, "knowledge_units": 82}}`
+when the key is present, Qdrant answers, the collection has the expected geometry and is
+non-empty; otherwise `503` with `status: "not_ready"` and the failing check. No model tokens are
+spent.
 
 ### `POST /review`
 
-Request: `{"query": "<non-empty string>"}`
+Request: `{"query": "<non-empty string, at most 4,000 characters>"}`
 
 Response `200` — a fixed public shape, never the raw graph state:
 
@@ -371,72 +414,118 @@ Response `200` — a fixed public shape, never the raw graph state:
 {
   "status": "completed | needs_clarification | rejected",
   "answer": "...", "message": null, "clarification_question": null,
-  "sources": [{"label": "K1", "title": "...", "category": "...",
-               "evidence_level": "...", "source": "...", "source_url": "..."}],
+  "sources": [{"id": "05-04", "label": "K1", "title": "...", "category": "...",
+               "evidence_level": "...", "source": "...", "source_url": "...",
+               "cited": true}],
   "generation_attempts": 1,
   "metadata": {"detected_platform": "mobile", "detected_category": null,
-               "filters_applied": [{"field": "applies_to", "match": {"text": "mobile"}}],
-               "fallback_used": true}
+               "filters_applied": [], "fallback_used": false,
+               "validated": true,
+               "retrieval_queries": ["<the question>", "<the triage search query>"]}
 }
 ```
 
-`400` on a non-object body, missing/non-string/empty `query`. `500` returns a generic message;
-the exception **type only** is logged, because provider exceptions can carry credentials.
+Every version-1 key is still present with the same type; `id`, `cited`, `validated` and
+`retrieval_queries` are additions. `400` on a non-object body, missing/non-string/empty/over-long
+`query`. `429` with `Retry-After` past the per-IP limit (`RATE_LIMIT_REVIEW_PER_MINUTE`, default
+20; malformed requests do not count). `500` returns a generic message; the exception **type
+only** is logged, because provider exceptions can carry credentials.
 
 ### `POST /visual-research`
 
 Request: `{"issue": str, "principle": str, "source_urls": [str, ...], "email": str?}`
 
-Flask validates, forwards to the n8n webhook over `httpx`, and passes the workflow's JSON back
-through unchanged:
+Validation, in order:
+
+1. **Without network I/O** — `issue` and `principle` non-empty strings of at most 4,000
+   characters; `source_urls` a non-empty list of strings, each a public `http(s)` URL (no
+   credentials, no `localhost`, single-label or internal host names, no private, loopback,
+   link-local, reserved or multicast address in any notation, including IPv4-mapped IPv6 and
+   forms such as `127.1` or `0x7f000001`), optionally restricted to
+   `VISUAL_RESEARCH_ALLOWED_HOSTS`; at most six after deduplication; `email`, when not `null`,
+   a non-empty string of at most 254 characters. Failure: `400`, not counted.
+2. **Rate limit** — `RATE_LIMIT_VISUAL_RESEARCH_PER_MINUTE`, default 10 per IP: `429`.
+3. **DNS** — each host is resolved, and a name that resolves to a non-public address is
+   rejected with `400`. The fetcher repeats the full check before every request and every
+   redirect.
+
+Response, with either engine:
 
 ```json
 {"status": "completed", "topic": "...", "issue": "...", "principle": "...",
  "examples": [{"source_title": "...", "source_url": "...", "visual_url": "...",
                "why_relevant": "...", "takeaway": "..."}],
- "email_sent": true, "email_reason": "Sent"}
+ "email_sent": false, "email_reason": "No email provided"}
 ```
 
-Flask performs **no** research logic: no fetching, extraction, ranking or emailing.
+**Python engine (default, `app/research/service.py`):**
+
+1. Fetch the source pages in parallel through one HTTP client: HTML only, 3 MB cap, at most four
+   redirects, each re-checked; results cached for an hour (failures are not cached).
+2. Extract image candidates from the article (or main) element with Python's HTML parser: the
+   largest `srcset`/`picture` source, alt text, `figcaption`, nearest heading and surrounding
+   text; navigation, header, footer, aside, logos, icons, avatars, tracking pixels, tiny and
+   hidden images are dropped, and size variants of one image are merged.
+3. Keep the 20 candidates whose alt text, caption, heading and context share the most words with
+   the issue and principle.
+4. One structured call selects up to five. Its schema restricts `candidate_id` to an `enum` of
+   the real candidate IDs, and no URL is sent to the model, so it cannot invent an image or a
+   link. Internal candidate IDs are removed from the written explanations.
+5. Probe each selected image (a 2 KB range request); images that do not load are dropped.
+6. Cache the result for an hour, keyed by issue, principle and source URLs.
+7. If `email` is present: an invalid address gives `email_reason: "Invalid email address"`
+   without contacting n8n; otherwise the examples are posted to the n8n webhook, whose
+   send-only branch sends them. `email_reason` is `Sent`, the workflow's reason, or
+   `Email service unavailable`.
+
+| Outcome | Status |
+|---|---|
+| Examples selected | `200 completed` |
+| No candidates, or none qualifies | `200 no_visual_references` (no model call when there are no candidates) |
+| Ranking call fails | `502 ranking_error`, not cached |
+| Unexpected exception | `500 {"error"}` with a generic message |
+
+**n8n engine (`VISUAL_RESEARCH_ENGINE=n8n`):** the validated body is forwarded to the webhook and
+the workflow's JSON is passed back unchanged, as in version 1:
 
 | Condition | Status |
 |---|---|
-| Invalid input | `400 {"error"}` |
 | n8n unreachable | `502 {"error"}` |
-| n8n timeout | `504 {"error"}` |
+| n8n timeout (`N8N_VISUAL_RESEARCH_TIMEOUT_SECONDS`, default 120) | `504 {"error"}` |
 | n8n non-2xx | `502 {"error", "upstream_status"}` |
 | n8n non-JSON / non-object body | `502 {"error"}` |
-
-A `null` email is treated as "not provided"; any other non-string or blank value is a `400`.
 
 ---
 
 ## 10. n8n workflow
 
 **Name:** Product Design Copilot - Visual UX Research · **ID:** `KobpzSliwYI4itBS` ·
-**Export:** `n8n/product-design-visual-research.json` (16 nodes, credentials stripped to names)
+**Export:** `n8n/product-design-visual-research.json` (18 nodes, credentials stripped to names)
 
 **Path:** `POST /webhook/product-design-visual-research`, `responseMode: responseNode`.
 
-**Trigger in the product flow:** the workflow is never started by the user directly. The
-conversation UI calls `POST /visual-research` after a completed review, with the issue,
-principle and source URLs derived from that review (section 3), and Flask forwards the body to
-this webhook.
+**Role in version 2:** with the default Python engine the workflow only **sends the email**: the
+server posts the finished `examples` and the workflow takes its send-only branch. With
+`VISUAL_RESEARCH_ENGINE=n8n` it runs the full research, exactly as in version 1.
 
 | Stage | Node(s) | Behaviour |
 |---|---|---|
 | Webhook | `POST Webhook` | Receives the JSON body |
 | Validation | `Normalize Input`, `Input Valid?` | Re-validates `issue`, `principle`, `source_urls`; every URL must be `http(s)`. Invalid goes straight to the response node as `400 validation_error` |
-| Fetch | `Prepare Sources`, `Fetch Source Page`, `Collect Source Results` | Retrieves each trusted source page |
+| Branch | `Examples Supplied?`, `Use Supplied Examples` | When `examples` is a non-empty array, keeps at most five well-formed entries with `http(s)` URLs and non-empty texts, marks the run `completed` (`no_visual_references` if none survive), and goes straight to the email stage |
+| Fetch | `Prepare Sources`, `Fetch Source Page`, `Collect Source Results` | Retrieves each source page (n8n engine only) |
 | Processing | `Extract Visual Candidates`, `Normalize Candidates`, `Has Candidates?` | Extracts image candidates, normalizes and deduplicates |
-| Ranking | `Rank with OpenAI` | LLM selects and justifies the most relevant visuals |
+| Ranking | `Rank with OpenAI` | Model selects and justifies the most relevant visuals |
 | Build | `Build Final Response` | Accepts only candidate IDs that actually exist, deduplicates by `visual_url`, requires non-empty `why_relevant` and `takeaway`, caps at 5 |
 | Email | `Prepare Email`, `Send Email?`, `Send Research Email`, `Record Email Result` | Optional Gmail delivery |
 | Response | `Respond to Webhook` | Returns the body with `email_sent` / `email_reason` defaulted, using `http_status` as the HTTP code |
 
-**Branching:** two IF nodes (`Input Valid?`, `Has Candidates?`) plus the `Send Email?` gate.
-
 **Statuses:** `completed`, `no_visual_references`, `validation_error` (400), `ranking_error` (502).
+
+The workflow keeps its own credentials: Gmail OAuth2 for `Send Research Email`, and an OpenAI
+credential for `Rank with OpenAI` that only the n8n engine uses. That OpenAI credential is
+separate from `.env`; during the version-2 evaluation it had expired while the `.env` key worked,
+and every n8n ranking failed with `ranking_error`.
 
 ### External Gmail action
 
@@ -453,14 +542,13 @@ therefore **never** misreports success and never fails the research response.
 
 | Service | Image / build | Notes |
 |---|---|---|
-| `api` | built from `Dockerfile` | Python 3.12-slim, non-root uid 10001, `HOST=0.0.0.0`, healthcheck on `/health` |
+| `api` | built from `Dockerfile` | Python 3.12-slim; dependencies installed from `requirements.txt` with the exact versions in `constraints.txt`; **gunicorn**, 2 worker processes × 8 threads, 180 s worker timeout; non-root uid 10001; healthcheck on `/health` |
 | `qdrant` | `qdrant/qdrant:v1.19.0` | Named volume `qdrant_storage`, TCP readiness healthcheck; `api` waits for `service_healthy` |
 
 **Not containerised, by design:** OpenAI and Gmail are cloud services. **n8n stays external** —
-it is an independently managed local instance with its own credential store and workflow state;
-folding it into this stack would duplicate that setup for no benefit. The container reaches it
-via `host.docker.internal:5678`, with `extra_hosts: host.docker.internal:host-gateway` so this
-also resolves on Linux.
+it is an independently managed local instance with its own credential store and workflow state.
+The container reaches it via `host.docker.internal:5678`, with
+`extra_hosts: host.docker.internal:host-gateway` so this also resolves on Linux.
 
 **Secrets** are never written into the image or the compose file. `OPENAI_API_KEY` arrives
 through `env_file: .env`, which is gitignored and excluded by `.dockerignore`.
@@ -482,44 +570,70 @@ The consistent rule: **fail closed, and never leak internals.**
 
 | Site | Behaviour |
 |---|---|
-| `/review` | Any exception becomes `500` with a generic message; only the exception *type* is logged |
-| `/visual-research` | Transport, timeout, non-2xx and unreadable-body each map to a distinct clean status; the upstream body is never forwarded |
-| Output guardrail | A failed validation call is treated as a validation **failure**, not a pass |
+| Any request | Over 64 KB: `413`; over the rate limit: `429` with `Retry-After` |
+| `/review` | Any exception becomes `500` with a generic message; only the exception *type* (and an HTTP status, if any) is logged |
+| `/visual-research` | Unsafe URLs are rejected before any fetch; engine exceptions become a generic `500`; ranking failures a `502 ranking_error`; n8n transport, timeout, non-2xx and unreadable-body each map to a distinct clean status; an upstream body is never forwarded |
+| Model calls | Refusals, truncated and empty replies raise instead of being parsed |
+| Verification | A failed verification call is treated as a validation **failure**, not a pass |
 | `retrieve_knowledge` | Raises when retrieval returns nothing, rather than generating ungrounded text |
-| Retry budget | Shared across both retry paths and capped at `MAX_ATTEMPTS = 2` |
-| Unvalidated answer | Returned only with an explicit `VALIDATION_WARNING` appended |
+| Retry budget | Capped at `MAX_ATTEMPTS = 2` |
+| Unvalidated answer | Returned only with an explicit `VALIDATION_WARNING` appended and `metadata.validated = false` |
+| Page fetching | A page that fails is skipped; the research continues with the others; failures are not cached |
+| Email | An unreachable n8n gives `email_sent: false`, `Email service unavailable`; the research is still returned |
 | Ingestion | Per-file failures are reported and skipped; an unconfirmed Qdrant write stops the run; a summary always prints |
 | CLI | Prints exception type and HTTP status only, never the raw API error |
 
 ---
 
-## 13. Testing
+## 13. Testing and evaluation
 
-| Suite | Type | Coverage |
+### Automated tests (offline)
+
+| Suite | Coverage |
+|---|---|
+| `tests/test_graph.py` (20) | every route; call counts per path (1 for a rejection or clarification, 3 for a completed review); retry with feedback; citation checks; unsupported claims block approval; fail-closed verification; termination; override handling |
+| `tests/test_rag.py` (12) | strict schema requests; refusal, truncation and empty replies raise; usage accounting; rank fusion and tie order; collection geometry; embedding validation; unit labelling |
+| `tests/test_api.py` (16) | original keys unchanged; `id`/`cited`/`validated`; length, size and rate limits (including that the limit precedes DNS lookups); request IDs; `/health` unchanged; `/ready`; SSRF rejection before any fetch; engine failure and status pass-through |
+| `tests/test_research.py` (20) | extraction (article scope, `srcset`/`picture`, junk filtering, size variants, malformed HTML); shortlist; ranking enum and deduplication; candidate IDs never shown; contract; unavailable images; result cache reused by email; email reasons; ranking failure not cached; the real fetch path over a mock transport (decoding, caching, redirect re-checks, non-HTML, size cap, image probe) |
+| `tests/test_security.py` (9) | public URLs and normalization; markdown links; internal targets in every notation; DNS to private addresses; unresolvable hosts; allowlist; length; sliding window; disabled limit |
+
+`python -m unittest discover -s tests -t .` runs these **77 tests** with fake OpenAI and Qdrant
+clients and no network.
+
+The version-1 suites are kept as regression tests: `scripts/test_api.py` (6),
+`scripts/test_visual_research_api.py` (10, run with `VISUAL_RESEARCH_ENGINE=n8n`) and
+`scripts/test_metadata_retrieval_rules.py` (3). Offline total: **19 tests**, passing on the host
+and inside the container. The error-path tests patch `httpx.post` rather than injecting a stub
+runner, so the real error-mapping code is exercised, and they assert that planted secret-like
+strings never reach the response. (Version 1 had 20: three rule tests covered the removed
+metadata filter and ranking bonuses and were replaced by two tests of the fusion that replaced
+them.)
+
+### Live checks
+
+| Script | Coverage |
+|---|---|
+| `scripts/test_api_live.py` | real graph, OpenAI + Qdrant: completed, clarification, rejection, invalid body |
+| `scripts/test_metadata_retrieval.py` | real triage + retrieval, stops before generation |
+| `scripts/test_visual_research_live.py` | real Flask over HTTP: research, email reasons, validation |
+
+### Evaluation (`eval/`)
+
+| Harness | Data | Measures |
 |---|---|---|
-| `scripts/test_api.py` | offline, mocked | `/health`, completed / clarification / rejected, 13 invalid bodies, error-leak check |
-| `scripts/test_visual_research_api.py` | offline, `httpx.post` patched | valid, no-email, missing issue, empty `source_urls`, unreachable, timeout, malformed JSON, non-2xx, config-driven URL, `/review` regression |
-| `scripts/test_metadata_retrieval_rules.py` | offline | metadata detection rules |
-| `scripts/test_api_live.py` | live | real graph, OpenAI + Qdrant |
-| `scripts/test_visual_research_live.py` | live | real Flask over HTTP to real n8n, including the Gmail branches |
-| `scripts/test_metadata_retrieval.py` | live | real retrieval, stops before generation |
-| `scripts/test_retrieval.py`, `scripts/test_rag_answer.py` | CLI + **production modules** | also export `retrieve_units`, `build_context`, `SYSTEM_INSTRUCTION` |
+| `retrieval_eval.py` | 66 questions with primary and secondary gold units | Hit@1/3/5, recall, MRR, graded nDCG@5, for several retrieval strategies |
+| `system_eval.py` | 26 triage questions, 16 held-out triage questions (never used for tuning), 12 end-to-end questions with gold units | triage accuracy per class; latency, calls, tokens, cost; citation validity; gold units retrieved and cited; a `gpt-4.1` judge's 1–5 scores and fabricated-source count |
+| `visual_eval.py` | 12 research requests built from gold units | success, examples, image availability, duplicates, relevance judged by a vision model from the downloaded image bytes, latency, ranking tokens and cost — for the Python engine, the live n8n workflow, and the n8n design run with a working key |
 
-Offline total: **20 tests**, passing on the host. Inside the compose container 18 pass as-is:
-`test_a_valid_request` and `test_b_valid_request_without_email` assert the **default** webhook
-URL, while compose deliberately sets `N8N_VISUAL_RESEARCH_WEBHOOK_URL` to the
-`host.docker.internal` address. Run with that variable cleared
-(`docker compose exec -e N8N_VISUAL_RESEARCH_WEBHOOK_URL= api python -m unittest ...`) all 20
-pass. This is test isolation, not an application defect: the app correctly uses the configured
-URL. The error-path tests
-patch `httpx.post` rather than injecting a stub runner, so the real error-mapping code is
-exercised, and they assert that planted secret-like strings never reach the response.
+Results are in `eval/results/`; the comparison with version 1 is in
+`docs/ENGINEERING_REPORT.md`. Headline: on the same 12 questions a completed review takes 7.3 s
+instead of 13.0 s, 3 chat calls instead of 6.2, and $0.0025 instead of $0.0042, with judge
+scores unchanged; held-out triage accuracy 100% instead of 87.5%.
 
-**Frontend.** The conversation UI has no committed automated suite. It was verified in headless
-Chrome against both stubbed and real services, covering: a completed turn with automatic
-research, clarification and rejection (asserting zero research calls), a no-results research
-response, the email action, two consecutive turns, and layout at desktop, tablet and phone
-widths. See `docs/SUBMISSION_CHECKLIST.md` for the recorded verification.
+**Frontend.** The conversation UI has no committed automated suite. Version 1 was verified in
+headless Chrome against stubbed and real services. Version 2 was verified by running `app.js`
+against a minimal DOM and the live server: completed, clarification and rejection turns, cited-
+first chips, visual examples, the email action and the details drawer.
 
 ---
 
@@ -527,34 +641,25 @@ widths. See `docs/SUBMISSION_CHECKLIST.md` for the recorded verification.
 
 1. **Ingestion does not create the Qdrant collection.** It verifies an existing collection and
    fails otherwise. Creating it is a documented manual step (`docs/RUNBOOK.md`, step F).
-2. **Production code lives in `scripts/test_*.py`.** `app/` imports `retrieve_units`,
-   `display_value` and `PROJECT_ROOT` from `scripts/test_retrieval.py`, and `LLM_MODEL`,
-   `SYSTEM_INSTRUCTION`, `build_context` from `scripts/test_rag_answer.py`. Functionally correct,
-   but the names misrepresent these as throwaway tests. Renaming is a deliberate future refactor.
-3. **Flask development server.** `app.api` runs Flask's built-in server. Adequate for the project
-   scope; a production deployment would front it with gunicorn or waitress.
-4. **Synchronous `/visual-research`.** The client blocks for the whole workflow (typically
-   5-45 s); the 120 s timeout is configurable but there is no async or job-polling mode.
-5. **n8n error detail is not forwarded.** An n8n `ranking_error` reaches the client as a generic
-   `502`; the detail is only in the Flask log and the n8n execution record.
-6. **n8n is not in the compose stack** and must be started and activated separately.
-7. **No conversation memory.** The UI keeps earlier turns on screen, but every question is sent
+2. **Synchronous `/visual-research`.** The client blocks for the research (typically 1–8 s with
+   the Python engine); there is no async or job-polling mode.
+3. **n8n is not in the compose stack** and must be started and activated separately for email.
+4. **No conversation memory.** The UI keeps earlier turns on screen, but every question is sent
    to `/review` on its own; an answer to a clarification question is treated as a new, unrelated
    question, and history is lost on reload.
-8. **Metadata category detection covers 3 of 11 categories**, intentionally conservative to avoid
-   mis-filtering.
-9. **English-only** knowledge base and prompts.
-10. **The research principle is derived heuristically.** Because `/review` returns prose, the UI
-    uses the top retrieved unit's title as the principle. That unit is the strongest retrieval
-    match, not necessarily the recommendation the user cares most about.
-11. **A full turn is slow.** The review makes several model calls and the research then fetches
-    and ranks pages, so a completed turn typically takes tens of seconds end to end.
-12. **The email action re-runs the research.** The workflow only emails as part of a run, so
-    sending costs a second fetch-and-rank and may return slightly different examples from the
-    ones on screen.
-13. **No automated frontend tests are committed;** the UI was verified manually and in headless
-    Chrome.
-14. **Two offline tests read ambient configuration.** The webhook-URL assertions in
-    `scripts/test_visual_research_api.py` do not isolate `N8N_VISUAL_RESEARCH_WEBHOOK_URL`, so
-    they fail wherever it holds a non-default value (as in the compose container). Patching the
-    variable out of `os.environ` in those tests would remove the dependency.
+5. **Metadata hints cover 3 of 11 categories** and are reported only; they no longer influence
+   retrieval.
+6. **English-only** knowledge base and prompts.
+7. **The research principle is derived heuristically**: the title of the first cited source.
+8. **Per-process limits and caches.** The rate limiter and the research caches live in each
+   gunicorn worker's memory: the effective limit is per worker, and a cached result is only
+   reused by the worker that produced it.
+9. **DNS rebinding.** URLs are checked before each request, but the address the HTTP client
+   connects to is resolved again; a host that changes its DNS answer between the check and the
+   connection is not caught. An allowlist (`VISUAL_RESEARCH_ALLOWED_HOSTS`) closes this.
+10. **Small evaluation sets.** Enough to compare designs and catch regressions, not to quote
+    precise rates. The end-to-end judge scores almost every answer 5/5 in both versions, so it
+    cannot separate good answers from very good ones.
+11. **Triage tuning.** The triage prompt was tuned on the 26-question set; the 16 held-out
+    questions, written afterwards, are the unbiased measure.
+12. **No automated frontend tests are committed.**

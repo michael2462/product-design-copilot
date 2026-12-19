@@ -1,0 +1,66 @@
+{"id": "R01", "query": "Users click Export and nothing seems to happen for 20 seconds, so they click it again several times.", "primary": ["01-01"], "secondary": ["06-08"]}
+{"id": "R02", "query": "Our app uses internal jargon like 'SKU provisioning' and 'entitlements' that customers don't understand.", "primary": ["01-02"], "secondary": ["02-01"]}
+{"id": "R03", "query": "People accidentally delete projects and there is no way to get them back.", "primary": ["08-05", "01-03"], "secondary": ["01-05"]}
+{"id": "R04", "query": "Our error messages just say 'Error 500 - something went wrong'. How should we write them?", "primary": ["01-09"], "secondary": ["05-03"]}
+{"id": "R05", "query": "Each page of our admin panel puts the save button in a different place and uses different icons for the same action.", "primary": ["01-04"], "secondary": ["03-05"]}
+{"id": "R06", "query": "Expert users complain they have to click through five menus to do a task they do 50 times a day.", "primary": ["01-07"], "secondary": ["10-02", "10-06"]}
+{"id": "R07", "query": "Users can't find the billing settings; they don't know which menu it's under.", "primary": ["02-03", "02-01"], "secondary": ["02-02", "04-03"]}
+{"id": "R08", "query": "In our deep documentation site users get lost and don't know where they are.", "primary": ["02-04", "02-06"], "secondary": []}
+{"id": "R09", "query": "Our menu labels are clever brand names like 'Spark' and 'Orbit' instead of describing what's inside.", "primary": ["02-01"], "secondary": ["08-02", "01-02"]}
+{"id": "R10", "query": "Should a government benefits application use a hub dashboard or a linear step-by-step flow?", "primary": ["02-05"], "secondary": ["05-05"]}
+{"id": "R11", "query": "Our settings page shows 60 options at once, including rarely used advanced ones.", "primary": ["03-01"], "secondary": ["03-02", "08-04", "02-02"]}
+{"id": "R12", "query": "The pricing page offers 9 plans and users freeze and leave.", "primary": ["03-03", "08-04"], "secondary": []}
+{"id": "R13", "query": "The Add to cart button is tiny and far from where the user's thumb rests on mobile.", "primary": ["03-04", "07-02"], "secondary": ["06-05"]}
+{"id": "R14", "query": "Related form fields are spaced far apart while unrelated ones sit close together.", "primary": ["03-06"], "secondary": ["02-02"]}
+{"id": "R15", "query": "Users don't realize the cards on our board can be dragged.", "primary": ["03-07"], "secondary": ["08-01", "02-03"]}
+{"id": "R16", "query": "New users sign up and see a blank screen with no idea what to do first.", "primary": ["04-05", "04-01"], "secondary": []}
+{"id": "R17", "query": "We show a 6-screen product tour carousel the first time the app opens.", "primary": ["04-01"], "secondary": ["08-03", "04-02"]}
+{"id": "R18", "query": "Our e-commerce catalog has 10,000 products. How should filters work?", "primary": ["04-04"], "secondary": ["10-03", "04-03"]}
+{"id": "R19", "query": "Search returns 'No results' for misspelled product names.", "primary": ["04-03"], "secondary": ["04-05"]}
+{"id": "R20", "query": "Should I use tabs or separate pages for the profile, security and notifications sections?", "primary": ["04-06"], "secondary": ["02-05"]}
+{"id": "R21", "query": "Our checkout form has 25 fields, including fax number and company name.", "primary": ["05-02"], "secondary": ["05-04"]}
+{"id": "R22", "query": "We validate the email field on every keystroke and show red errors before the user finishes typing.", "primary": ["05-03"], "secondary": ["01-09"]}
+{"id": "R23", "query": "Users don't know which fields they can skip in our account creation form.", "primary": ["05-04"], "secondary": ["05-01"]}
+{"id": "R24", "query": "In our 7-step insurance application users don't know how many steps are left.", "primary": ["05-06"], "secondary": ["05-05", "02-04"]}
+{"id": "R25", "query": "Users submit loan applications with mistakes and can't fix them after clicking submit.", "primary": ["05-07"], "secondary": ["01-05", "01-03"]}
+{"id": "R26", "query": "Our form uses placeholder text instead of labels, and the hint disappears when typing.", "primary": ["05-01", "06-07"], "secondary": []}
+{"id": "R27", "query": "Product images on our site have no alt text.", "primary": ["06-01"], "secondary": []}
+{"id": "R28", "query": "We show form errors only by turning the field border red.", "primary": ["06-02"], "secondary": ["06-07", "05-03"]}
+{"id": "R29", "query": "Light gray text on a white background; users say it's hard to read.", "primary": ["06-03"], "secondary": []}
+{"id": "R30", "query": "Screen reader users don't hear when the AI finishes generating a response.", "primary": ["06-08"], "secondary": []}
+{"id": "R31", "query": "Our custom dropdown can't be operated without a mouse.", "primary": ["06-04"], "secondary": []}
+{"id": "R32", "query": "When users zoom to 400% our layout breaks and requires horizontal scrolling.", "primary": ["06-06"], "secondary": ["07-04"]}
+{"id": "R33", "query": "Our iOS app uses Android-style navigation drawers and custom back gestures.", "primary": ["07-01"], "secondary": ["07-03", "03-05"]}
+{"id": "R34", "query": "Our mobile app has 9 items in a hamburger menu. How should top-level navigation work?", "primary": ["07-03"], "secondary": ["07-01"]}
+{"id": "R35", "query": "On phones our responsive site just shrinks the desktop layout.", "primary": ["07-04"], "secondary": ["06-06"]}
+{"id": "R36", "query": "Important information appears only in tooltips on hover.", "primary": ["07-05"], "secondary": ["08-01"]}
+{"id": "R37", "query": "Success toasts disappear after 2 seconds, before users can read them.", "primary": ["07-06"], "secondary": ["06-08"]}
+{"id": "R38", "query": "The Publish button is hidden inside a three-dot overflow menu.", "primary": ["08-01"], "secondary": ["02-03"]}
+{"id": "R39", "query": "Our buttons say 'Click here' and 'Submit' everywhere.", "primary": ["08-02"], "secondary": []}
+{"id": "R40", "query": "A newsletter popup appears the moment users land on the page.", "primary": ["08-03", "04-02"], "secondary": []}
+{"id": "R41", "query": "Users have to re-enter their shipping address every time they order.", "primary": ["08-06"], "secondary": ["05-02"]}
+{"id": "R42", "query": "Our AI assistant confidently gives wrong answers and users trust it too much.", "primary": ["09-02", "09-01"], "secondary": ["09-07"]}
+{"id": "R43", "query": "Our copilot pops up suggestions while users are typing and they find it distracting.", "primary": ["09-03", "09-05"], "secondary": []}
+{"id": "R44", "query": "How should users correct an AI-generated summary that is partially wrong?", "primary": ["09-06"], "secondary": ["09-10"]}
+{"id": "R45", "query": "Our recommendation engine shows 'Recommended for you' with no reason.", "primary": ["09-08"], "secondary": []}
+{"id": "R46", "query": "Users are uneasy that our chatbot remembers things from previous conversations.", "primary": ["09-09"], "secondary": []}
+{"id": "R47", "query": "How should we collect thumbs up/down feedback on AI responses?", "primary": ["09-10"], "secondary": []}
+{"id": "R48", "query": "Should our admin user list be a table, cards, or a simple list?", "primary": ["10-01"], "secondary": ["10-02"]}
+{"id": "R49", "query": "Admins need to approve 200 requests one by one.", "primary": ["10-04"], "secondary": []}
+{"id": "R50", "query": "Users apply complex filters on a data grid and lose them when they come back.", "primary": ["10-03", "10-06"], "secondary": []}
+{"id": "R51", "query": "Users open a record from the orders table and lose their place when they return.", "primary": ["10-05"], "secondary": ["11-09"]}
+{"id": "R52", "query": "Our executive dashboard has 40 metrics on one screen.", "primary": ["11-03", "11-02"], "secondary": ["08-04"]}
+{"id": "R53", "query": "Should I use a pie chart to compare monthly revenue across 12 regions?", "primary": ["11-04"], "secondary": []}
+{"id": "R54", "query": "Our dashboard uses red for Europe in one chart and red for errors in another.", "primary": ["11-05"], "secondary": ["06-02"]}
+{"id": "R55", "query": "Our charts are colorblind-unfriendly and have no text alternative.", "primary": ["11-08"], "secondary": ["06-02", "06-01"]}
+{"id": "R56", "query": "A spike appears in the sales chart and nobody knows why.", "primary": ["11-07"], "secondary": []}
+{"id": "R57", "query": "WCAG contrast requirements for buttons", "primary": ["06-03"], "secondary": []}
+{"id": "R58", "query": "Fitts's law", "primary": ["03-04"], "secondary": ["06-05", "07-02"]}
+{"id": "R59", "query": "breadcrumbs vs back button", "primary": ["02-06"], "secondary": ["02-04"]}
+{"id": "R60", "query": "A confirmation dialog on every delete action annoys users.", "primary": ["08-05", "08-03"], "secondary": ["04-02", "01-03"]}
+{"id": "R61", "query": "Our analytics tool mixes a read-only overview for executives with deep exploration for analysts on the same screen.", "primary": ["11-01"], "secondary": ["10-07"]}
+{"id": "R62", "query": "When a user filters one chart on the dashboard, the other charts don't update.", "primary": ["11-06"], "secondary": []}
+{"id": "R63", "query": "The interface feels cluttered, with decorative elements competing with the content.", "primary": ["01-08"], "secondary": ["08-04"]}
+{"id": "R64", "query": "Our complex tax software has no in-context help when users get stuck.", "primary": ["01-10"], "secondary": []}
+{"id": "R65", "query": "Our chatbot makes casual jokes when users report a sensitive issue.", "primary": ["09-04"], "secondary": []}
+{"id": "R66", "query": "Analysts want to approve invoices directly from the analytics chart view.", "primary": ["10-07"], "secondary": []}

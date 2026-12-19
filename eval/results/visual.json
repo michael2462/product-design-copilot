@@ -1,0 +1,1306 @@
+{
+  "n8n_live": {
+    "rows": [
+      {
+        "id": "V01",
+        "status": "ranking_error",
+        "error": null,
+        "seconds": 3.43,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V02",
+        "status": "no_visual_references",
+        "error": null,
+        "seconds": 1.11,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V03",
+        "status": "ranking_error",
+        "error": null,
+        "seconds": 1.09,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V04",
+        "status": "ranking_error",
+        "error": null,
+        "seconds": 1.01,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V05",
+        "status": "ranking_error",
+        "error": null,
+        "seconds": 1.24,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V06",
+        "status": "ranking_error",
+        "error": null,
+        "seconds": 1.07,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V07",
+        "status": "ranking_error",
+        "error": null,
+        "seconds": 2.0,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V08",
+        "status": "ranking_error",
+        "error": null,
+        "seconds": 1.21,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V09",
+        "status": "ranking_error",
+        "error": null,
+        "seconds": 1.23,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V10",
+        "status": "ranking_error",
+        "error": null,
+        "seconds": 2.11,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V11",
+        "status": "ranking_error",
+        "error": null,
+        "seconds": 0.72,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V12",
+        "status": "no_visual_references",
+        "error": null,
+        "seconds": 0.83,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      }
+    ],
+    "summary": {
+      "requests": 12,
+      "success_rate": 0.167,
+      "requests_with_examples": 0,
+      "examples_total": 0,
+      "examples_per_request": 0.0,
+      "image_available_rate": null,
+      "duplicate_examples": 0,
+      "not_judgeable": 0,
+      "mean_relevance": null,
+      "useful_examples_rel_ge_2": 0,
+      "useful_per_request": 0.0,
+      "precision_rel_ge_2": null,
+      "latency_mean_s": 1.42,
+      "latency_max_s": 3.43,
+      "ranking_prompt_tokens_mean": 0,
+      "ranking_cost_mean_usd": 0.0
+    }
+  },
+  "n8n_design": {
+    "rows": [
+      {
+        "id": "V01",
+        "status": "completed",
+        "error": null,
+        "seconds": 8.87,
+        "examples": 5,
+        "candidates": 41,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 22427,
+          "cached_tokens": 0,
+          "completion_tokens": 368,
+          "llm_seconds": 6.326,
+          "cost_usd": 0.00956
+        },
+        "available": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows the negative correlation between number of form fields and mobile checkout UX performance."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a checkout form with multiple fields and popups, partially relevant to minimizing input but not the payment step specifically."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a real checkout form with multiple input fields, illustrating the issue of unnecessary input."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a checkout form with multiple input fields, illustrating the issue of unnecessary input."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows the payment step in a mobile checkout, relevant for analyzing unnecessary input."
+          }
+        ],
+        "visual_urls": [
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106199/original/research-media-file-c8a81f34ab46a0df74dce2fcf3ebdf6f.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106395/original/research-media-file-7de17f332134292abacddb8dee2fb423.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106207/original/research-media-file-4709b233d681f0bfdc76131e4438a190.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106216/original/research-media-file-6531c94d317c3d533ac26d344e745b68.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106236/original/research-media-file-28bd7f92a03e3a3bf898b1604c654764.jpg?auto=format&fit=max&q=50&w=1080"
+        ]
+      },
+      {
+        "id": "V02",
+        "status": "no_visual_references",
+        "error": null,
+        "seconds": 1.48,
+        "examples": 0,
+        "candidates": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V03",
+        "status": "completed",
+        "error": null,
+        "seconds": 7.22,
+        "examples": 5,
+        "candidates": 46,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 24931,
+          "cached_tokens": 24704,
+          "completion_tokens": 349,
+          "llm_seconds": 5.371,
+          "cost_usd": 0.00312
+        },
+        "available": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly visualizes the negative impact of more form fields on UX performance."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a real signup form with excessive required fields, illustrating the friction issue."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a real signup form requesting multiple fields, illustrating the friction from excessive upfront input."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a real form with many required fields, illustrating the friction from excessive upfront input."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Checkout UI shows progressive disclosure, but not a signup form or minimizing input directly."
+          }
+        ],
+        "visual_urls": [
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106199/original/research-media-file-c8a81f34ab46a0df74dce2fcf3ebdf6f.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106200/original/research-media-file-a9f9b7111facc70d452adf9dbc911c4e.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106395/original/research-media-file-7de17f332134292abacddb8dee2fb423.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106207/original/research-media-file-4709b233d681f0bfdc76131e4438a190.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106236/original/research-media-file-28bd7f92a03e3a3bf898b1604c654764.jpg?auto=format&fit=max&q=50&w=1080"
+        ]
+      },
+      {
+        "id": "V04",
+        "status": "completed",
+        "error": null,
+        "seconds": 6.72,
+        "examples": 5,
+        "candidates": 33,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 18239,
+          "cached_tokens": 0,
+          "completion_tokens": 349,
+          "llm_seconds": 5.187,
+          "cost_usd": 0.007854
+        },
+        "available": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a multi-step flow with too many steps, illustrating the issue."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows the negative impact of more form fields on mobile UX, supporting the principle."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a multi-step signup/checkout flow with progress indicator, relevant to breaking complex flows into steps."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a multi-field form in a checkout flow, related to breaking up complex steps but not a signup flow or step breakdown."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a multi-step checkout flow, relevant to breaking up complex processes but not a signup flow."
+          }
+        ],
+        "visual_urls": [
+          "https://design-system.service.gov.uk/patterns/question-pages/progress_indicators_horizontal.png",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106199/original/research-media-file-c8a81f34ab46a0df74dce2fcf3ebdf6f.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106200/original/research-media-file-a9f9b7111facc70d452adf9dbc911c4e.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106207/original/research-media-file-4709b233d681f0bfdc76131e4438a190.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106236/original/research-media-file-28bd7f92a03e3a3bf898b1604c654764.jpg?auto=format&fit=max&q=50&w=1080"
+        ]
+      },
+      {
+        "id": "V05",
+        "status": "completed",
+        "error": null,
+        "seconds": 4.16,
+        "examples": 2,
+        "candidates": 20,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 10341,
+          "cached_tokens": 0,
+          "completion_tokens": 164,
+          "llm_seconds": 3.116,
+          "cost_usd": 0.004399
+        },
+        "available": [
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a confirmation dialog before deletion, which helps prevent accidental destructive actions, but does not show a recovery option."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows an 'Undo' option after a destructive action, directly addressing the issue."
+          }
+        ],
+        "visual_urls": [
+          "https://s3.amazonaws.com/media.nngroup.com/media/editor/2015/08/02/photosdialog.png",
+          "https://s3.amazonaws.com/media.nngroup.com/media/editor/2015/08/02/gmailundo.png"
+        ]
+      },
+      {
+        "id": "V06",
+        "status": "no_visual_references",
+        "error": null,
+        "seconds": 1.54,
+        "examples": 0,
+        "candidates": 1,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 659,
+          "cached_tokens": 0,
+          "completion_tokens": 4,
+          "llm_seconds": 0.86,
+          "cost_usd": 0.00027
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V07",
+        "status": "completed",
+        "error": null,
+        "seconds": 4.91,
+        "examples": 2,
+        "candidates": 2,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 1106,
+          "cached_tokens": 0,
+          "completion_tokens": 146,
+          "llm_seconds": 2.364,
+          "cost_usd": 0.000676
+        },
+        "available": [
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a real dashboard with many metrics, illustrating the issue of information overload."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a single, focused metric card as a solution to metric overload."
+          }
+        ],
+        "visual_urls": [
+          "https://learn.microsoft.com/en-us/power-bi/create-reports/media/service-dashboards-design-tips/power-bi-marketing-sample-dashboard.png",
+          "https://learn.microsoft.com/en-us/power-bi/create-reports/media/service-dashboards-design-tips/pbi_card.png"
+        ]
+      },
+      {
+        "id": "V08",
+        "status": "completed",
+        "error": null,
+        "seconds": 7.87,
+        "examples": 5,
+        "candidates": 64,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 27616,
+          "cached_tokens": 0,
+          "completion_tokens": 368,
+          "llm_seconds": 6.593,
+          "cost_usd": 0.011635
+        },
+        "available": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a real form where errors are indicated only by red borders, illustrating the color reliance issue."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a form with error indication using both color and text, illustrating the issue and solution."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a real form interface using only color (red/green) to indicate errors, illustrating the issue."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a form UI but does not display an error state or illustrate the color-only issue directly."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a form error indicated only by a red border, illustrating the color-only issue."
+          }
+        ],
+        "visual_urls": [
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/92528/original/research-media-file-77f63bf5299ed1afc9908dd256fcef7e.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/92536/original/research-media-file-0d61c2be52afee3e3cbb6975175c7947.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/92543/original/research-media-file-dae9b49fa15f631c5e9c18784a619bed.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/92552/original/research-media-file-53237172b6092c31e6c07b725cee3c44.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/92557/original/research-media-file-e611b8388729b6ca592bb0d3a6163654.jpg?auto=format&fit=max&q=50&w=1080"
+        ]
+      },
+      {
+        "id": "V09",
+        "status": "completed",
+        "error": null,
+        "seconds": 6.29,
+        "examples": 4,
+        "candidates": 17,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 8899,
+          "cached_tokens": 0,
+          "completion_tokens": 296,
+          "llm_seconds": 4.79,
+          "cost_usd": 0.004033
+        },
+        "available": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a modal dialog progressively disclosing setup steps, illustrating progressive disclosure."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a settings page with grouped sections, but does not demonstrate progressive disclosure or hiding advanced options."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a form split into sections, but not progressive disclosure; related to organizing settings."
+          },
+          {
+            "relevance": 1,
+            "ui": true,
+            "note": "This is a form for identity verification, not a settings page or an example of progressive disclosure."
+          }
+        ],
+        "visual_urls": [
+          "https://media.nngroup.com/media/editor/2025/06/29/8-zillow-web-201.jpg",
+          "https://media.nngroup.com/media/editor/2025/06/29/4-honeybook.jpg",
+          "https://media.nngroup.com/media/editor/2025/06/29/2.jpg",
+          "https://media.nngroup.com/media/editor/2025/06/29/1.jpg"
+        ]
+      },
+      {
+        "id": "V10",
+        "status": "completed",
+        "error": null,
+        "seconds": 6.91,
+        "examples": 4,
+        "candidates": 33,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 9194,
+          "cached_tokens": 0,
+          "completion_tokens": 296,
+          "llm_seconds": 4.115,
+          "cost_usd": 0.004151
+        },
+        "available": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a data table UI, but lacks visible bulk selection or batch action controls."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a UI with selectable items, but does not directly show bulk selection or batch actions."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows bulk selection and batch actions in a real UI, directly relevant to the issue."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a UI with checkboxes for bulk selection and batch actions, directly addressing the issue."
+          }
+        ],
+        "visual_urls": [
+          "https://cdn.carbondesignsystem.com/cxp-prod-payload-cms/datatable-expand-all-1.png",
+          "https://cdn.carbondesignsystem.com/cxp-prod-payload-cms/datatable-sorting-1.png",
+          "https://cdn.carbondesignsystem.com/cxp-prod-payload-cms/datatable-batch-action-1.png",
+          "https://cdn.carbondesignsystem.com/cxp-prod-payload-cms/datatable-expandable%2Bselectable-1.png"
+        ]
+      },
+      {
+        "id": "V11",
+        "status": "completed",
+        "error": null,
+        "seconds": 3.34,
+        "examples": 2,
+        "candidates": 30,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 9303,
+          "cached_tokens": 0,
+          "completion_tokens": 126,
+          "llm_seconds": 2.794,
+          "cost_usd": 0.003923
+        },
+        "available": [
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": null,
+            "ui": null,
+            "note": "not judgeable (image/svg+xml)"
+          },
+          {
+            "relevance": null,
+            "ui": null,
+            "note": "not judgeable (image/svg+xml)"
+          }
+        ],
+        "visual_urls": [
+          "https://www.w3.org/WAI/content-images/wai-aria-practices/images/pattern-combobox.svg",
+          "https://www.w3.org/WAI/content-images/wai-aria-practices/images/pattern-disclosure.svg"
+        ]
+      },
+      {
+        "id": "V12",
+        "status": "no_visual_references",
+        "error": null,
+        "seconds": 0.85,
+        "examples": 0,
+        "candidates": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      }
+    ],
+    "summary": {
+      "requests": 12,
+      "success_rate": 1.0,
+      "requests_with_examples": 9,
+      "examples_total": 34,
+      "examples_per_request": 2.83,
+      "image_available_rate": 1.0,
+      "duplicate_examples": 0,
+      "not_judgeable": 2,
+      "mean_relevance": 2.625,
+      "useful_examples_rel_ge_2": 31,
+      "useful_per_request": 2.58,
+      "precision_rel_ge_2": 0.969,
+      "latency_mean_s": 5.01,
+      "latency_max_s": 8.87,
+      "ranking_prompt_tokens_mean": 11060,
+      "ranking_cost_mean_usd": 0.004135
+    }
+  },
+  "python": {
+    "rows": [
+      {
+        "id": "V01",
+        "status": "completed",
+        "error": null,
+        "seconds": 7.55,
+        "examples": 5,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 4983,
+          "cached_tokens": 0,
+          "completion_tokens": 448,
+          "llm_seconds": 5.654,
+          "cost_usd": 0.00271
+        },
+        "available": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a checkout form with multiple required fields, illustrating the issue of unnecessary input."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a mobile checkout summary screen, relevant for analyzing input minimization in checkout flow."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Direct screenshot of a multi-step checkout form, clearly showing potential friction points."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a real checkout form with multiple input fields, illustrating the issue of unnecessary input."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a multi-step checkout form, relevant to minimizing unnecessary input at checkout."
+          }
+        ],
+        "visual_urls": [
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106457/original/research-media-file-1ab69954988aadd14cb9d94f06a46550.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106219/original/research-media-file-d65594493214d1ab780b214ca33d45c5.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106220/original/research-media-file-bf98e91281c9ac7d082e9b23ef7522cc.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106207/original/research-media-file-4709b233d681f0bfdc76131e4438a190.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106221/original/research-media-file-6989cb4f82fdf59ec6e71045ee17952c.jpg?auto=format&fit=max&q=50&w=1080"
+        ]
+      },
+      {
+        "id": "V02",
+        "status": "no_visual_references",
+        "error": null,
+        "seconds": 1.58,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 978,
+          "cached_tokens": 0,
+          "completion_tokens": 4,
+          "llm_seconds": 0.75,
+          "cost_usd": 0.000398
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V03",
+        "status": "completed",
+        "error": null,
+        "seconds": 5.42,
+        "examples": 5,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 4871,
+          "cached_tokens": 4736,
+          "completion_tokens": 370,
+          "llm_seconds": 3.954,
+          "cost_usd": 0.00112
+        },
+        "available": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a real interface with a long form, illustrating the issue of too much upfront input."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a form with many required fields, illustrating the friction issue."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a real signup form requesting multiple fields, illustrating the friction from excessive input."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a real interface with minimal required fields, illustrating reduced friction in data entry."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a real checkout form with minimal required fields, illustrating reduced friction."
+          }
+        ],
+        "visual_urls": [
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106207/original/research-media-file-4709b233d681f0bfdc76131e4438a190.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106457/original/research-media-file-1ab69954988aadd14cb9d94f06a46550.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106395/original/research-media-file-7de17f332134292abacddb8dee2fb423.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106205/original/research-media-file-77feaf9a7f197c20235899008a5cebe6.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106221/original/research-media-file-6989cb4f82fdf59ec6e71045ee17952c.jpg?auto=format&fit=max&q=50&w=1080"
+        ]
+      },
+      {
+        "id": "V04",
+        "status": "completed",
+        "error": null,
+        "seconds": 6.53,
+        "examples": 5,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 4761,
+          "cached_tokens": 0,
+          "completion_tokens": 389,
+          "llm_seconds": 4.918,
+          "cost_usd": 0.002527
+        },
+        "available": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 2,
+            "ui": false,
+            "note": "Chart shows industry averages for checkout steps, not a direct UI example but supports the principle."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a multi-step signup/checkout flow with progress indicator and a long form, illustrating the UX issue."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a long form on mobile, illustrating complexity but not step breakdown."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a real multi-step checkout flow with clear step separation and progress, directly relevant to breaking complex flows into steps."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a multi-step form with progress indicator, but not a mobile signup or a solution for reducing steps."
+          }
+        ],
+        "visual_urls": [
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106197/original/research-media-file-f68948f07ba6a236f4b1d0d022cce8ee.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106200/original/research-media-file-a9f9b7111facc70d452adf9dbc911c4e.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106457/original/research-media-file-1ab69954988aadd14cb9d94f06a46550.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106221/original/research-media-file-6989cb4f82fdf59ec6e71045ee17952c.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/106207/original/research-media-file-4709b233d681f0bfdc76131e4438a190.jpg?auto=format&fit=max&q=50&w=1080"
+        ]
+      },
+      {
+        "id": "V05",
+        "status": "completed",
+        "error": null,
+        "seconds": 4.13,
+        "examples": 2,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 5015,
+          "cached_tokens": 0,
+          "completion_tokens": 140,
+          "llm_seconds": 2.181,
+          "cost_usd": 0.00223
+        },
+        "available": [
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a confirmation dialog preventing accidental deletion, relevant to the issue."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows an 'Undo' option after a destructive action, directly addressing the issue."
+          }
+        ],
+        "visual_urls": [
+          "https://s3.amazonaws.com/media.nngroup.com/media/editor/2015/08/02/photosdialog.png",
+          "https://s3.amazonaws.com/media.nngroup.com/media/editor/2015/08/02/gmailundo.png"
+        ]
+      },
+      {
+        "id": "V06",
+        "status": "no_visual_references",
+        "error": null,
+        "seconds": 1.22,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 433,
+          "cached_tokens": 0,
+          "completion_tokens": 4,
+          "llm_seconds": 0.647,
+          "cost_usd": 0.00018
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V07",
+        "status": "completed",
+        "error": null,
+        "seconds": 3.89,
+        "examples": 2,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 1924,
+          "cached_tokens": 0,
+          "completion_tokens": 144,
+          "llm_seconds": 2.312,
+          "cost_usd": 0.001
+        },
+        "available": [
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a real dashboard with many metrics, illustrating the issue of information overload."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a single, focused metric as a dashboard card, illustrating the principle of limiting metrics."
+          }
+        ],
+        "visual_urls": [
+          "https://learn.microsoft.com/en-us/power-bi/create-reports/media/service-dashboards-design-tips/power-bi-marketing-sample-dashboard.png",
+          "https://learn.microsoft.com/en-us/power-bi/create-reports/media/service-dashboards-design-tips/pbi_card.png"
+        ]
+      },
+      {
+        "id": "V08",
+        "status": "completed",
+        "error": null,
+        "seconds": 5.62,
+        "examples": 5,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 4702,
+          "cached_tokens": 0,
+          "completion_tokens": 361,
+          "llm_seconds": 4.045,
+          "cost_usd": 0.002458
+        },
+        "available": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a form with both color and text error feedback, illustrating the principle."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a real form where errors are indicated only by red borders, illustrating the color reliance issue."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows the issue: error indicated by red border and additional text, illustrating the principle."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a payment form but does not illustrate error state or color-only feedback."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Directly shows a form error indicated only by a red border, illustrating the issue."
+          }
+        ],
+        "visual_urls": [
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/92556/original/research-media-file-d1b8b08eb43a4f9820ee5a86aaf30d95.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/92538/original/research-media-file-29740f8f80a764fddfea4ffb7b66366f.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/92546/original/research-media-file-73ed5e59926b157ee8720b2ff2f72c03.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/92552/original/research-media-file-53237172b6092c31e6c07b725cee3c44.jpg?auto=format&fit=max&q=50&w=1080",
+          "https://baymard-assets-cdn.imgix.net/research/media_files/attachments/92540/original/research-media-file-345812626e4d6fd6e63d71e73f5696c5.jpg?auto=format&fit=max&q=50&w=1080"
+        ]
+      },
+      {
+        "id": "V09",
+        "status": "completed",
+        "error": null,
+        "seconds": 3.61,
+        "examples": 2,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 4925,
+          "cached_tokens": 0,
+          "completion_tokens": 143,
+          "llm_seconds": 2.292,
+          "cost_usd": 0.002199
+        },
+        "available": [
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 1,
+            "ui": false,
+            "note": "Generic photo with text, not a UI or diagram."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a settings page UI, but does not illustrate progressive disclosure or option grouping."
+          }
+        ],
+        "visual_urls": [
+          "https://media.nngroup.com/media/videos/thumbnails/Progressive_Disclosure_Thumbnail.jpg.650x364_q75_autocrop_crop-smart_upscale.jpg",
+          "https://media.nngroup.com/media/editor/2025/06/29/4-honeybook.jpg"
+        ]
+      },
+      {
+        "id": "V10",
+        "status": "completed",
+        "error": null,
+        "seconds": 7.37,
+        "examples": 5,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 3773,
+          "cached_tokens": 0,
+          "completion_tokens": 373,
+          "llm_seconds": 4.184,
+          "cost_usd": 0.002106
+        },
+        "available": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "duplicates": 0,
+        "judge": [
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a UI with bulk selection and batch actions, directly relevant to the issue."
+          },
+          {
+            "relevance": 3,
+            "ui": true,
+            "note": "Shows a UI with checkboxes for bulk selection and batch actions, directly relevant to the issue."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows individual actions but lacks clear bulk selection or batch action UI."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows item selection and batch action bar, but only for single selection, not bulk or multi-select."
+          },
+          {
+            "relevance": 2,
+            "ui": true,
+            "note": "Shows a data table UI, but only demonstrates row height options, not bulk selection or batch actions."
+          }
+        ],
+        "visual_urls": [
+          "https://cdn.carbondesignsystem.com/cxp-prod-payload-cms/datatable-batch-action-1.png",
+          "https://cdn.carbondesignsystem.com/cxp-prod-payload-cms/datatable-multi-select-1.png",
+          "https://cdn.carbondesignsystem.com/cxp-prod-payload-cms/datatable-inline-actions-1.png",
+          "https://cdn.carbondesignsystem.com/cxp-prod-payload-cms/data-table-usage-size-pairings-batchactionbar.png",
+          "https://cdn.carbondesignsystem.com/cxp-prod-payload-cms/datatable-toolbar-1.png"
+        ]
+      },
+      {
+        "id": "V11",
+        "status": "no_visual_references",
+        "error": null,
+        "seconds": 1.08,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 1,
+          "embedding_calls": 0,
+          "prompt_tokens": 3749,
+          "cached_tokens": 0,
+          "completion_tokens": 4,
+          "llm_seconds": 0.805,
+          "cost_usd": 0.001506
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      },
+      {
+        "id": "V12",
+        "status": "no_visual_references",
+        "error": null,
+        "seconds": 0.42,
+        "examples": 0,
+        "ranking_usage": {
+          "chat_calls": 0,
+          "embedding_calls": 0,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "llm_seconds": 0,
+          "cost_usd": 0.0
+        },
+        "available": [],
+        "duplicates": 0,
+        "judge": [],
+        "visual_urls": []
+      }
+    ],
+    "summary": {
+      "requests": 12,
+      "success_rate": 1.0,
+      "requests_with_examples": 8,
+      "examples_total": 31,
+      "examples_per_request": 2.58,
+      "image_available_rate": 1.0,
+      "duplicate_examples": 0,
+      "not_judgeable": 0,
+      "mean_relevance": 2.677,
+      "useful_examples_rel_ge_2": 30,
+      "useful_per_request": 2.5,
+      "precision_rel_ge_2": 0.968,
+      "latency_mean_s": 4.04,
+      "latency_max_s": 7.55,
+      "ranking_prompt_tokens_mean": 3343,
+      "ranking_cost_mean_usd": 0.001536
+    }
+  }
+}

@@ -1,61 +1,67 @@
 flowchart TB
-    Client(["User / Client"])
+    Client(["Browser chat UI"])
 
-    subgraph FLASK["Flask API - app/api.py"]
+    subgraph FLASK["Flask API - app/api.py (gunicorn in Docker)"]
         direction LR
         Review["POST /review"]
         Visual["POST /visual-research"]
-        Health["GET /health"]
+        Health["GET /health  /ready"]
     end
 
-    Client -->|"JSON request"| FLASK
+    Client -->|"JSON + X-Request-ID"| FLASK
     FLASK -->|"JSON response"| Client
+    Guard["Request guards<br/>body size, rate limit,<br/>SSRF URL check"]
+    FLASK --- Guard
 
     subgraph LG["LangGraph StateGraph - app/graph/product_design_graph.py"]
         direction TB
-        IG["input_guardrail"] -->|allowed| AN["analyze_input"]
-        IG -->|rejected| Scope["scope_message"]
-        AN -->|sufficient| RK["retrieve_knowledge"]
-        AN -->|insufficient| CL["clarify_context"]
+        TR["triage<br/>1 structured call: scope, injection,<br/>problem, clarifying question, search query"]
+        TR -->|"out of scope / injection"| Scope["scope_message"]
+        TR -->|"no concrete problem"| CL["clarify_context"]
+        TR -->|"concrete problem"| RK["retrieve_knowledge"]
         RK --> GR["generate_review"]
-        GR --> OG["output_guardrail"]
-        OG -->|passed| EV["evaluate_answer"]
-        OG -->|"failed / retry"| GR
-        EV -->|"failed / retry"| GR
-        OG -->|"budget spent"| VF["validation_fallback"]
-        EV -->|"budget spent"| VF
+        GR --> VA["verify_answer<br/>citation check in code,<br/>then 1 structured call"]
+        VA -->|"failed, 1 retry left"| GR
+        VA -->|"budget spent"| VF["validation_fallback"]
     end
 
-    subgraph N8N["n8n - Visual UX Research workflow"]
-        direction TB
-        WH["POST Webhook"] --> VAL{"Input Valid?"}
-        VAL -->|invalid| RESP["Respond to Webhook"]
-        VAL -->|valid| FETCH["Fetch UX source pages"]
-        FETCH --> EXT["Extract + normalize<br/>visual candidates"]
-        EXT --> HAS{"Has candidates?"}
-        HAS -->|yes| RANK["Rank with OpenAI"]
-        RANK --> BUILD["Build final response"]
-        HAS -->|no| BUILD
-        BUILD --> MAIL["Send Research Email<br/>Gmail"]
-        MAIL --> RESP
-    end
+    Review --> TR
 
-    Review --> IG
-    Visual -->|"httpx POST"| WH
-    RESP -->|"research JSON"| Visual
-
-    subgraph RAG["RAG - ingestion and retrieval"]
+    subgraph RAG["RAG - app/rag/retrieval.py"]
         direction LR
         KB[("Knowledge base<br/>82 Markdown units")] --> ING["ingest_knowledge_base.py<br/>1 unit = 1 point"]
-        ING --> EMB["OpenAI embeddings<br/>text-embedding-3-small 1536-d"]
-        EMB --> QD[("Qdrant<br/>product_design_knowledge")]
-        QD --> MF["Metadata filter<br/>+ soft rerank"]
+        ING --> QD[("Qdrant<br/>product_design_knowledge")]
+        EMB["OpenAI embeddings<br/>text-embedding-3-small<br/>question + search query, 1 call"]
+        EMB --> QD
+        QD --> RRF["Reciprocal rank fusion<br/>top 5 units K1..K5"]
     end
 
-    RK -->|"query"| MF
-    MF -->|"top-5 grounded units"| RK
+    RK --> EMB
+    RRF --> RK
+
+    subgraph VR["Visual research - app/research (default engine)"]
+        direction TB
+        FETCH["Fetch cited pages<br/>parallel, SSRF-safe, cached"] --> EXT["Extract image candidates<br/>alt, caption, heading, context"]
+        EXT --> SL["Dedupe + shortlist 20"]
+        SL --> RANK["Rank: 1 structured call<br/>ids restricted by enum"]
+        RANK --> PROBE["Drop images that do not load"]
+        PROBE --> CACHE[("Result cache 1 h")]
+    end
+
+    Visual --> FETCH
+    CACHE -->|"research JSON"| Visual
+
+    subgraph N8N["n8n workflow (email; optional full engine)"]
+        direction TB
+        WH["POST Webhook"] --> SUP{"Examples supplied?"}
+        SUP -->|"yes: send-only"| MAIL["Gmail send"]
+        SUP -->|"no: VISUAL_RESEARCH_ENGINE=n8n"| NR["fetch, extract, rank<br/>in n8n"]
+        NR --> MAIL
+    end
+
+    Visual -->|"email requested: examples attached"| WH
 
     classDef store fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
     classDef ext fill:#fed7aa,stroke:#c2410c,color:#431407
-    class KB,QD store
-    class EMB,RANK,MAIL ext
+    class KB,QD,CACHE store
+    class EMB,RANK,MAIL,TR,VA,GR ext

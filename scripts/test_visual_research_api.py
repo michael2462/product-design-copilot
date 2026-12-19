@@ -1,5 +1,6 @@
 """python -m unittest scripts.test_visual_research_api -v (no n8n, no external services)."""
 
+import os
 import unittest
 from unittest.mock import Mock, patch
 
@@ -35,6 +36,9 @@ VALID_BODY = {
 
 class VisualResearchApiTests(unittest.TestCase):
     def setUp(self):
+        # These tests cover the n8n gateway engine (the default engine is the Python
+        # one, tested in tests/test_research.py and tests/test_api.py).
+        patch.dict("os.environ", {"VISUAL_RESEARCH_ENGINE": "n8n"}).start()
         self.review_runner = Mock()
         self.client = create_app(self.review_runner).test_client()
         self.post = patch("app.api.httpx.post").start()
@@ -43,6 +47,14 @@ class VisualResearchApiTests(unittest.TestCase):
     def call(self, body):
         return self.client.post("/visual-research", json=body)
 
+    def call_with_default_webhook(self, body):
+        # The webhook URL is read per request, and Docker Compose (or .env) may set it.
+        # Remove it for this call only so the built-in default is what gets tested;
+        # patch.dict restores the surrounding environment afterwards.
+        with patch.dict("os.environ"):
+            os.environ.pop("N8N_VISUAL_RESEARCH_WEBHOOK_URL", None)
+            return self.call(body)
+
     def sent_payload(self):
         self.post.assert_called_once()
         self.assertEqual(self.post.call_args.args[0], WEBHOOK)
@@ -50,7 +62,7 @@ class VisualResearchApiTests(unittest.TestCase):
 
     def test_a_valid_request(self):
         self.post.return_value = httpx.Response(200, json=N8N_RESULT)
-        response = self.call(VALID_BODY)
+        response = self.call_with_default_webhook(VALID_BODY)
         self.assertEqual(response.status_code, 200)
         # The n8n structure is passed through untouched, not rebuilt in Flask.
         self.assertEqual(response.json, N8N_RESULT)
@@ -61,7 +73,7 @@ class VisualResearchApiTests(unittest.TestCase):
         self.post.return_value = httpx.Response(200, json={**N8N_RESULT, "email_sent": False,
                                                            "email_reason": "No email provided"})
         body = {field: VALID_BODY[field] for field in ("issue", "principle", "source_urls")}
-        response = self.call(body)
+        response = self.call_with_default_webhook(body)
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.json["email_sent"])
         self.assertNotIn("email", self.sent_payload())

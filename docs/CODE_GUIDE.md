@@ -13,129 +13,161 @@ curated knowledge base, and every answer must cite the sources it used.**
 ```
 .
 ├── app/                     the running application
-│   ├── api.py               Flask API: /, /health, /review, /visual-research
+│   ├── api.py               Flask API: /, /health, /ready, /review, /visual-research
+│   ├── config.py            every constant and environment variable
+│   ├── security.py          public-URL (SSRF) check, rate limiter
+│   ├── observability.py     request IDs, JSON logs, token and cost accounting
+│   ├── rag/                 the review's building blocks
+│   │   ├── llm.py           model-call helpers: text, strict structured output
+│   │   ├── prompts.py       every prompt and JSON schema of the review flow
+│   │   └── retrieval.py     embed, search Qdrant, reciprocal rank fusion
 │   ├── graph/               the UX review "brain"
-│   │   ├── product_design_graph.py   LangGraph state machine (9 nodes, 4 routers)
-│   │   ├── retrieval_metadata.py     keyword hints + soft ranking for retrieval
+│   │   ├── product_design_graph.py   LangGraph state machine (7 nodes, 2 routers)
+│   │   ├── retrieval_metadata.py     keyword hints for the response metadata
 │   │   ├── GUARDRAILS.md             design notes on the guardrails
-│   │   └── METADATA_RETRIEVAL.md     design notes on metadata retrieval
+│   │   └── METADATA_RETRIEVAL.md     retrieval design and measurements
+│   ├── research/            visual research
+│   │   ├── fetch.py         safe page and image fetching, caches
+│   │   ├── extract.py       image candidates from HTML
+│   │   └── service.py       shortlist, rank, email hand-off
 │   ├── templates/           index.html  (the chat UI page)
 │   └── static/              styles.css + app.js  (the chat UI code)
 ├── knowledge-base/          82 Markdown UX knowledge units, in 11 categories
-├── scripts/                 ingestion, retrieval, generation, tests, exporters
+├── tests/                   offline unit and integration tests (fake clients)
+├── eval/                    evaluation harness, labelled datasets, results
+├── scripts/                 ingestion, CLIs, legacy and live tests, exporters
 ├── n8n/                     exported visual-research workflow (JSON)
-├── docs/                    diagrams, specification, and these guides
-├── Dockerfile               image for the Flask API
+├── docs/                    diagrams, specification, these guides, engineering report
+├── Dockerfile               image for the API (gunicorn)
 ├── docker-compose.yml       Qdrant + API together
-├── requirements.txt         Python dependencies
+├── requirements.txt         Python dependencies (compatible ranges)
+├── constraints.txt          the exact versions tested
 └── .env.example             template for your secrets file
 ```
 
 **Note on the frontend folders.** The UI lives in `app/templates/` and
 `app/static/`, **not** in a top-level `templates/` and `static/`. That is because
 `app/api.py` creates Flask with `Flask(__name__)`, which makes the `app` package the
-root for templates and static files. It is not a mistake and it should not be moved:
-it also means `COPY app/ ./app/` in the Dockerfile picks the UI up automatically.
+root for templates and static files. It also means `COPY app/ ./app/` in the
+Dockerfile picks the UI up automatically.
 
 **Note on two file names.** `scripts/test_retrieval.py` and
-`scripts/test_rag_answer.py` sound like throwaway tests. They are **production
-code** that the application imports:
-
-| The app imports | From |
-| --- | --- |
-| `PROJECT_ROOT`, `retrieve_units`, `display_value` | `scripts/test_retrieval.py` |
-| `LLM_MODEL`, `SYSTEM_INSTRUCTION`, `build_context` | `scripts/test_rag_answer.py` |
-
-They began as command-line checks and grew into the retrieval and generation layers.
-The names are kept so nothing breaks. Do not rename or delete them.
+`scripts/test_rag_answer.py` used to be production code that the application
+imported. That logic now lives in `app/rag/`. The two scripts remain as command-line
+tools and still export their old names (`retrieve_units`, `PROJECT_ROOT`,
+`LLM_MODEL`, `SYSTEM_INSTRUCTION`, `build_context`), so anything that imported them
+keeps working.
 
 ---
 
 ## B. Important files
 
 ### `app/api.py`
-* **Purpose** — the only HTTP entry point. Validates input, calls either the graph
-  or the n8n workflow, and shapes the JSON response.
+* **Purpose** — the only HTTP entry point. Checks size, rate and input, runs the
+  graph or the visual research, and shapes the JSON response.
 * **Input** — HTTP requests.
 * **Output** — JSON, plus the HTML page on `GET /`.
-* **Depends on** — Flask, `app/graph/product_design_graph.py`, `httpx` (to reach
-  n8n), `scripts/test_retrieval.py` (for `PROJECT_ROOT`).
-* **When it runs** — whenever the server is up (`python -m app.api`).
-* **Contains no business logic.** The review is in the graph; the research is in n8n.
+* **Depends on** — Flask, the graph, `app/research`, `app/security.py`,
+  `app/observability.py`.
+* **When it runs** — whenever the server is up: gunicorn in Docker,
+  `python -m app.api` for local development.
+* **Contains no business logic.** `create_app(review_runner=..., research_runner=...)`
+  accepts replacements for the two expensive operations, which is how the tests run
+  the real HTTP layer without network calls.
+
+### `app/config.py`
+* **Purpose** — one place for every constant (collection name, model names, top-k,
+  attempt budget, size limits) and every environment variable, with defaults.
+
+### `app/rag/llm.py`
+* **Purpose** — two ways to call the chat model: `text()` for the review itself and
+  `structured()` for every decision. `structured()` uses OpenAI's strict JSON Schema
+  mode, so the reply always has every field with the right type.
+* **Errors** — a refusal, a truncated reply or an empty reply raises `LLMError`
+  instead of being parsed. Every call records its token usage for the request log.
+
+### `app/rag/prompts.py`
+* **Purpose** — the triage, generation and verification prompts and their schemas.
+  Prompt text is product behaviour, so it lives in one reviewable file.
+
+### `app/rag/retrieval.py`
+* **Purpose** — retrieval. Embeds the question and the triage search query in one
+  call, searches Qdrant once per query, fuses the rankings and labels the top 5
+  `K1..K5`.
+* **Checks** — the collection exists with the expected vector size; every vector and
+  every payload has the expected shape. Read-only: it never writes to the collection.
 
 ### `app/graph/product_design_graph.py`
-* **Purpose** — the UX review workflow: guardrails, context analysis, retrieval,
-  generation, output validation, evaluation, bounded retry.
+* **Purpose** — the UX review workflow: triage, retrieval, generation, verification,
+  one bounded retry, fallback.
 * **Input** — `initial_state(query)` plus an OpenAI client and a Qdrant client.
-* **Output** — the final state, including `answer`, `retrieved_knowledge`, and the
-  retrieval diagnostics.
-* **Depends on** — `langgraph`, `retrieval_metadata.py`, `scripts/test_retrieval.py`,
-  `scripts/test_rag_answer.py`.
+* **Output** — the final state: `answer`, `retrieved_knowledge`, `validated`,
+  `retrieval_queries` and diagnostics.
 * **When it runs** — on every `POST /review`; also standalone from the CLI.
 
 ### `app/graph/retrieval_metadata.py`
-* **Purpose** — decide whether the question hints at a platform (mobile) or a
-  category (accessibility, dashboards, human-AI), build a Qdrant filter for those
-  hints, and gently re-rank the results.
-* **Input** — the question text, then the detected hints.
-* **Output** — hints dict, Qdrant filter, merged result list.
-* **Depends on** — only `re`. **No model calls. Not AI.**
-* **When it runs** — inside retrieval, on every completed review.
+* **Purpose** — detect explicit platform or category words (mobile, accessibility,
+  dashboards, AI) for the response metadata. **Regular expressions, not AI.** It no
+  longer changes retrieval; see `METADATA_RETRIEVAL.md` for why.
+
+### `app/research/`
+* **Purpose** — visual research, the default engine for `POST /visual-research`.
+* `fetch.py` — downloads pages and probes images through one HTTP client that
+  re-checks every redirect against the SSRF rules, caps page size, and caches.
+* `extract.py` — reads the HTML with Python's built-in parser: images inside the
+  article, with their alt text, caption, nearest heading and surrounding text; skips
+  navigation, logos, icons, tracking pixels and size duplicates.
+* `service.py` — shortlist, one ranking call, availability probe, result cache, and
+  the email hand-off to n8n.
+
+### `app/security.py`
+* **Purpose** — `check_public_url()` (http/https only, no internal hosts or private
+  addresses in any notation, DNS checked, optional allowlist) and `RateLimiter`
+  (sliding one-minute window per client).
+
+### `app/observability.py`
+* **Purpose** — request IDs, one JSON log line per request, and per-request
+  accounting of model calls, tokens, cost and time per graph node.
 
 ### `scripts/ingest_knowledge_base.py`
 * **Purpose** — load the knowledge base into Qdrant.
 * **Input** — the Markdown files in `knowledge-base/`.
-* **Output** — 82 points in the Qdrant collection `product_design_knowledge`, plus a
-  printed summary.
-* **Depends on** — OpenAI (embeddings), Qdrant, PyYAML.
+* **Output** — 82 points in the Qdrant collection `product_design_knowledge`.
 * **When it runs** — manually, once at setup and again after editing the knowledge
   base. Re-running is safe: ids come from file paths, so it updates in place.
 
-### `scripts/test_retrieval.py`
-* **Purpose** — retrieval. Embeds the question and returns the 5 best units.
-* **Input** — question text, OpenAI client, Qdrant client, optional metadata hints.
-* **Output** — 5 Qdrant points with payloads (and optional diagnostics).
-* **Depends on** — OpenAI, Qdrant, `retrieval_metadata.py`.
-* **When it runs** — inside every review; also as a CLI to check ingestion.
-* **Read-only** — it never writes to the collection.
-
-### `scripts/test_rag_answer.py`
-* **Purpose** — generation. Owns the system prompt, the model name, and the context
-  builder that labels units `K1..K5`.
-* **Input** — question plus retrieved units.
-* **Output** — the answer text (CLI), or the reusable prompt/context pieces (import).
-* **Depends on** — OpenAI, `test_retrieval.py`.
-* **When it runs** — its pieces run inside every review; the CLI runs plain RAG with
-  no guardrails, which is a good way to demonstrate RAG on its own.
-
 ### `app/templates/index.html`, `app/static/app.js`, `app/static/styles.css`
 * **Purpose** — the chat interface: one question in, one combined answer out.
-* **Input** — what the user types.
 * **Output** — `POST /review`, then automatically `POST /visual-research`.
-* **Depends on** — nothing. No framework, no build step, plain HTML/CSS/JS.
-* **When it runs** — in the browser, at `http://127.0.0.1:5000/`.
+* Sources the answer actually cites are shown first; the details drawer shows
+  whether the answer was validated and what was searched for.
+* **Depends on** — nothing. No framework, no build step.
 
 ### `n8n/product-design-visual-research.json`
-* **Purpose** — the exported visual-research workflow (16 nodes). Import it into n8n.
-* **Input** — the webhook body from Flask: `issue`, `principle`, `source_urls`,
-  optional `email`.
+* **Purpose** — the exported workflow (18 nodes). With the default Python engine it
+  only sends the email; with `VISUAL_RESEARCH_ENGINE=n8n` it runs the whole research.
+* **Input** — `issue`, `principle`, `source_urls`, optional `email`, and, from the
+  Python engine, `examples` (which selects the send-only branch).
 * **Output** — JSON: `status`, `topic`, `issue`, `principle`, `examples[]`,
   `email_sent`, `email_reason`.
-* **When it runs** — on every `POST /visual-research`.
-* Edit it in the n8n editor and re-export. Do not hand-edit the JSON.
 
-### Test files
+### Tests
 
-| File | What it covers | Needs services? |
+| Where | What it covers | Needs services? |
 | --- | --- | --- |
-| `scripts/test_api.py` | `/health`, `/review` shapes and validation | no |
-| `scripts/test_visual_research_api.py` | `/visual-research` gateway and error mapping | no |
-| `scripts/test_metadata_retrieval_rules.py` | keyword detection and ranking rules | no |
+| `tests/test_graph.py` | every route of the graph, retry with feedback, citation checks, fail-closed verification | no |
+| `tests/test_rag.py` | model-call helpers, retrieval and fusion, cost accounting | no |
+| `tests/test_api.py` | HTTP contract, limits, rate limiting, request IDs, error mapping | no |
+| `tests/test_research.py` | extraction, ranking, caching, email reasons, the real fetch path (redirect re-checks, size cap) over a mock transport | no |
+| `tests/test_security.py` | SSRF rules (addresses, DNS, allowlist, length), rate limiter | no |
+| `scripts/test_api.py`, `test_visual_research_api.py`, `test_metadata_retrieval_rules.py` | the original offline suites, kept as regression tests | no |
 | `scripts/test_api_live.py` | real review through OpenAI + Qdrant | yes |
-| `scripts/test_visual_research_live.py` | real Flask → n8n round trip | yes |
-| `scripts/test_metadata_retrieval.py` | real retrieval quality | yes |
+| `scripts/test_metadata_retrieval.py` | real triage + retrieval | yes |
+| `scripts/test_visual_research_live.py` | real Flask → research round trip | yes |
 
-The three offline files are **20 tests** and need no API key, no Qdrant and no n8n.
+`tests/` holds 77 tests, the legacy offline suites 19; none needs an API key, Qdrant,
+n8n or network access. `eval/` measures quality and cost against labelled data; see
+`eval/README.md`.
 
 ---
 
@@ -148,46 +180,45 @@ The three offline files are **20 tests** and need no API key, no Qdrant and no n
  app/static/app.js            sends POST /review
         |
         v
- app/api.py  /review          validates {"query": str}
+ app/api.py  /review          size limit, rate limit, validates {"query": str}
         |
         v
  LangGraph (product_design_graph.py)
         |
-        |-- input_guardrail       in scope? ---- no --> scope_message ---> END
-        |        yes
-        |-- analyze_input         enough context? -- no --> clarify_context --> END
-        |        yes
-        |-- retrieve_knowledge -> embed question (OpenAI)
-        |                      -> search Qdrant (cosine, top 5)
-        |                      -> metadata filter + soft re-rank
+        |-- triage               regex pre-check, then ONE structured call:
+        |                          override attempt? in scope? the concrete problem,
+        |                          a clarifying question, a search query
+        |        override / out of scope -----------> scope_message ---> END
+        |        no concrete problem ---------------> clarify_context --> END
+        |        concrete problem
+        |-- retrieve_knowledge -> embed question + search query (one call)
+        |                      -> search Qdrant once per query
+        |                      -> reciprocal rank fusion -> top 5, K1..K5
         |-- generate_review    -> answer from the 5 units only, cites [K1]..[K5]
-        |-- output_guardrail      safe and grounded? -- no --> regenerate (max 2)
-        |        yes
-        |-- evaluate_answer       good answer? -- no --> regenerate (same budget)
-        |        yes
+        |-- verify_answer      -> citation check in code, then ONE structured call:
+        |                          grounded? answers it? in scope? calibrated?
+        |        failed, 1 retry left --> generate_review (with feedback)
+        |        failed, budget spent --> validation_fallback (warning) --> END
         v
  app/api.py                   returns status, answer, sources, metadata
         |
         v
  app/static/app.js            renders the review, then AUTOMATICALLY sends
         |                     POST /visual-research with
-        |                       issue     = the user's question
-        |                       principle = title of the top source
-        |                       source_urls = URLs cited by the retrieved units
+        |                       issue       = the user's question
+        |                       principle   = title of the first cited source
+        |                       source_urls = cited sources' URLs first
         v
- app/api.py  /visual-research validates, forwards to the n8n webhook
+ app/api.py  /visual-research validates, checks every URL (SSRF)
         |
         v
- n8n workflow (16 nodes)
-        |-- Normalize Input / Input Valid?
-        |-- Prepare Sources -> Fetch Source Page (HTTP) for each URL
-        |-- Extract Visual Candidates -> Normalize Candidates
-        |-- Has Candidates? -- yes --> Rank with OpenAI
-        |-- Build Final Response
-        |-- Send Email? -- yes --> Send Research Email (Gmail) -> Record Email Result
-        v
- Respond to Webhook           JSON back to Flask, passed through untouched
-        |
+ app/research/service.py
+        |-- fetch the pages in parallel (cached 1 h)
+        |-- extract image candidates, dedupe, keep the 20 most promising
+        |-- ONE structured call picks up to 5, writes why_relevant + takeaway
+        |-- drop images that do not load; cache the result 1 h
+        |-- email requested? --> POST to the n8n webhook with the examples
+        |                        --> send-only branch --> Gmail
         v
  app/static/app.js            appends the visual references to the same answer
 ```
@@ -204,13 +235,10 @@ Clarification and rejection stop the flow early: the browser only calls
 | Where | What it does |
 | --- | --- |
 | `text-embedding-3-small` | turns text into 1536-number vectors, at ingestion and for every question |
-| input guardrail | LLM classifies the question as in scope or out of scope |
-| context analysis | LLM decides whether there is enough context |
-| clarification | LLM writes the one follow-up question |
-| generation | LLM writes the review from the retrieved units |
-| output guardrail | LLM checks scope, attribution, grounding, nuance |
-| evaluation | LLM scores the answer and produces revision feedback |
-| n8n "Rank with OpenAI" | LLM picks and explains the best visual candidates |
+| triage | one call: scope, override attempt, the concrete problem, a clarifying question, a search query |
+| generation | writes the review from the retrieved units |
+| verification | judges grounding, relevance, scope and calibration, and writes retry feedback |
+| visual ranking | picks and explains the best visual candidates |
 
 **Not AI — ordinary software**
 
@@ -218,13 +246,13 @@ Clarification and rejection stop the flow early: the browser only calls
 | --- | --- |
 | Flask routing and validation | HTTP plumbing and `if` statements |
 | Qdrant | a vector database: it stores vectors and does cosine similarity maths |
-| metadata detection | regular expressions over the question text |
-| soft re-ranking | adding small constants to a similarity score |
+| reciprocal rank fusion | adding `1 / (60 + rank)` across two ranked lists |
+| needs-clarification decision | `problem == ""` |
+| citation-label check | a regex comparing `K#` labels against the retrieved set |
+| metadata hints, override pre-check | regular expressions |
 | chunking | one file = one unit, no model involved |
-| citation-label check | a regex comparing `Kn` labels against the retrieved set |
-| n8n branching | `if` nodes in a workflow tool |
-| fetching source pages | plain HTTP requests |
-| Gmail send | an API call |
+| image extraction, SSRF checks, caching, rate limiting | plain Python |
+| Gmail send | an API call from n8n |
 | Docker | packaging and process management |
 | the frontend | HTML, CSS, JavaScript |
 
@@ -233,7 +261,8 @@ Two clarifications worth saying out loud:
 * **Qdrant is not AI.** The *embeddings* are the AI part; Qdrant just stores those
   numbers and finds the nearest ones quickly.
 * **No model was trained.** The project uses pre-trained OpenAI models through their
-  API. There is no training, no fine-tuning and no dataset of examples.
+  API. There is no training and no fine-tuning. The labelled datasets in `eval/`
+  are for measuring, not training.
 
 ---
 
@@ -255,19 +284,20 @@ retrieve real documents first and make the model answer from those.
  Qdrant collection          "product_design_knowledge", cosine distance
                             payload = all metadata + the full body text
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
- question                   "my checkout has 4 steps..."
-        |  same embedding model (this matters - both sides must match)
+ question                   "users click Export and nothing happens for 20 s"
+ + search query             "visibility of system status, loading feedback"
+        |  same embedding model (both sides must match), one call
         v
- vector search              top 5 most similar units
-        |  + metadata filter and small ranking bonuses
+ vector search              10 candidates per query
+        |  reciprocal rank fusion
         v
- prompt context             the 5 units as JSON, labelled K1..K5
+ prompt context             the top 5 units as JSON, labelled K1..K5
         |
         v
  grounded answer            cites [K1], [K2]... and nothing else
         |
         v
- verification               output guardrail rejects any label it does not recognise
+ verification               unknown labels are caught in code; unsupported claims by the verifier
 ```
 
 Why each piece matters, in one line each:
@@ -276,8 +306,9 @@ Why each piece matters, in one line each:
 * **Chunks** — the retrievable unit; here deliberately one whole readable document.
 * **Embeddings** — turn meaning into geometry, so "signup drop-off" can match
   "form abandonment" without sharing a single word.
-* **Vectors / Qdrant** — storage plus fast nearest-neighbour search.
-* **Retrieval** — narrows 82 units down to the 5 that matter.
+* **The second query** — bridges the remaining gap between how users describe a
+  symptom and how the knowledge base names the principle; on 66 labelled questions it
+  took top-5 hits from 62 to 66.
 * **Prompt context** — the only material the model is allowed to use.
 * **Grounded answer** — traceable claims, real citations, no invented research.
 
@@ -289,77 +320,66 @@ LangGraph runs a workflow as a **state machine**: a shared state, nodes that cha
 it, and edges that decide what runs next.
 
 **State** — one `ReviewState` dictionary flows through everything (the question, the
-guardrail verdicts, the retrieved units, the answer, the attempt counter, the best
-candidate so far). Each node returns only the keys it changed.
+triage verdict, the search queries, the retrieved units, the answer, the attempt
+counter, the verification result). Each node returns only the keys it changed.
 
-**Nodes** (9) — each is one step:
+**Nodes** (7):
 
 | Node | Job |
 | --- | --- |
-| `input_guardrail` | is this a product design / UX question? |
+| `triage` | in scope? an override attempt? a concrete problem? also writes the search query |
 | `scope_message` | polite refusal, then stop |
-| `analyze_input` | is there enough context? also attaches metadata hints |
 | `clarify_context` | ask exactly one question, then stop |
-| `retrieve_knowledge` | embed + search Qdrant + merge (the RAG step) |
+| `retrieve_knowledge` | two queries, one embeddings call, fused (the RAG step) |
 | `generate_review` | write the answer from the retrieved units |
-| `output_guardrail` | may this answer be shown at all? |
-| `evaluate_answer` | is it actually a good answer? |
-| `validation_fallback` | out of attempts: best answer + a visible warning |
+| `verify_answer` | citation check in code, then one judgment call |
+| `validation_fallback` | out of attempts: the answer plus a visible warning |
 
-**Edges** — fixed steps, e.g. `retrieve_knowledge → generate_review`.
+**Conditional edges** (2 routers) — after triage (three ways) and after
+verification (done, retry, or fallback).
 
-**Conditional edges** (4) — branches that read the state and choose the next node:
-after the input guardrail, after context analysis, after the output guardrail, and
-after evaluation.
+**Retry** — `MAX_ATTEMPTS = 2`. `retry_count` counts completed generations, so a
+weak answer gets at most one revision, with concrete feedback, and the flow always
+terminates. In the evaluation the retry is rarely needed (12 of 12 answers passed
+first time); before the upgrade 58% of answers were regenerated because the old
+evaluator rejected the missing "uncertainty" wording without saying what to change.
 
-**Retry** — `MAX_ATTEMPTS = 2`. `retry_count` counts completed generations. The
-output guardrail and the evaluator **share** that one budget, so a weak answer gets
-at most one revision, with concrete feedback, and the flow always terminates.
+**Why fewer nodes than before** — the original had separate input-guardrail,
+context-analysis, output-guardrail and evaluator nodes, each with its own model call.
+Each pair asked the model about the same text twice. Merging them halved the model
+calls per review (6.2 → 3) and the latency (13.0 s → 7.3 s) with no loss on the
+labelled sets. See `docs/ENGINEERING_REPORT.md`.
 
-**Guardrails** — two of them, and they are different jobs:
-
-* *Input* — keeps out-of-scope and prompt-injection attempts out. A small regex for
-  a few unambiguous attacks, plus an LLM classifier that is deliberately tolerant of
-  vague design questions (vagueness is handled later by asking a question).
-* *Output* — before anything is shown: no empty answer, no citation label that was
-  not retrieved (a regex check), and an LLM check of scope, attribution, grounding,
-  respect for context, and acknowledged uncertainty. If the validator itself fails,
-  the answer is treated as **not** approved.
-
-Why a graph instead of one big function: the branches, the shared retry budget, and
-the "which node produced this?" traceability are all explicit, and the diagram in
-`docs/langgraph_visualization.png` is generated from the compiled graph itself.
+The diagram in `docs/langgraph_visualization.png` is generated from the compiled
+graph itself.
 
 ---
 
 ## G. n8n in this project
 
 n8n is a workflow-automation tool. It runs as a separate local service on port 5678
-and owns one workflow: **Product Design Copilot - Visual UX Research** (16 nodes).
+and owns one workflow: **Product Design Copilot - Visual UX Research** (18 nodes).
 
-Why it exists:
+Its jobs:
 
-1. **External workflow automation** — the job is a chain of I/O steps (fetch pages,
-   parse HTML, rank, email). A visual workflow shows that chain better than code and
-   can be re-run and inspected node by node.
-2. **It changes state in the outside world** — sending a real email through Gmail is
-   a side effect beyond this program. That satisfies the course's external
-   state-change requirement, and it is the reason Gmail lives here and not in Flask.
-3. **Separation of concerns** — Flask stays a thin gateway; if the workflow changes,
-   no Python changes.
-
-What it does, in order:
+1. **The external state change** — sending a real email through Gmail is a side
+   effect beyond this program, and the Gmail credential stays in n8n's own store.
+2. **An alternative research engine** — `VISUAL_RESEARCH_ENGINE=n8n` sends the whole
+   research to the workflow, as the original design did.
 
 | Step | Node(s) | Notes |
 | --- | --- | --- |
 | receive | `POST Webhook` | path `product-design-visual-research` |
 | validate | `Normalize Input`, `Input Valid?` | invalid input answers immediately |
+| branch | `Examples Supplied?` | **yes**: `Use Supplied Examples` → email; **no**: full research |
 | fetch | `Prepare Sources`, `Fetch Source Page` | one HTTP request per source URL |
 | extract | `Collect Source Results`, `Extract Visual Candidates`, `Normalize Candidates` | finds image candidates and captions in the HTML |
-| rank | `Has Candidates?`, `Rank with OpenAI` | **the AI step**: picks the best examples and writes "why relevant" and "takeaway" |
-| assemble | `Build Final Response` | the JSON contract Flask passes through |
+| rank | `Has Candidates?`, `Rank with OpenAI` | the n8n engine's AI step |
+| assemble | `Build Final Response` | the JSON contract |
 | email | `Prepare Email`, `Send Email?`, `Send Research Email`, `Record Email Result` | only when an `email` field was sent |
-| reply | `Respond to Webhook` | one JSON response back to Flask |
+| reply | `Respond to Webhook` | one JSON response |
 
-Flask never parses or rebuilds that JSON — it validates the request, forwards it, and
-passes the answer through. See the error-mapping comment in `app/api.py`.
+Why the research moved to Python by default: the same quality on 12 labelled requests,
+70% fewer tokens, 20% faster, unit-tested, SSRF-checked, and one OpenAI key instead of
+two. The live n8n run failed because its own OpenAI credential had gone stale while
+the app's key worked.

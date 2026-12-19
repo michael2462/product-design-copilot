@@ -1,86 +1,112 @@
 """Flask HTTP API - the only entry point into the system.
 
 Run locally:   python -m app.api        ->  http://127.0.0.1:5000
-
-The routes, and nothing more:
+In Docker:     gunicorn (see Dockerfile)
 
     GET  /                  the browser UI (app/templates/index.html + app/static/)
-    GET  /health            liveness probe, used by the UI status chip and Docker
-    POST /review            {"query": str}
-                            -> the LangGraph UX review
+    GET  /health            liveness probe: the process is up (UI status chip, Docker)
+    GET  /ready             readiness probe: Qdrant collection reachable and populated,
+                            OpenAI key configured
+    POST /review            {"query": str}                       -> LangGraph UX review
     POST /visual-research   {"issue", "principle", "source_urls" [, "email"]}
-                            -> proxied to the n8n workflow
+                                                                 -> visual references
 
-Design rules this file follows:
+Design rules:
 
-* No business logic. The review lives in app/graph/product_design_graph.py and the
-  visual research lives in the n8n workflow. This module only validates input,
-  calls one of those two, and shapes the JSON response.
-* Clients (OpenAI, Qdrant) are created per request and closed with the request, so
-  a failure inside the graph can never leak a connection.
+* No business logic here. The review lives in app/graph, the visual research in
+  app/research (or the n8n workflow, see VISUAL_RESEARCH_ENGINE). This module
+  validates input, applies limits, calls one of those, and shapes the JSON.
+* Long-lived clients. The OpenAI client, the Qdrant client and the compiled graph
+  are created once per process and shared by requests (all are thread-safe), so
+  connections are pooled instead of re-opened for every request.
 * Errors are translated, never forwarded. Provider exceptions can carry API keys or
   request content, so only the exception type is logged and a short, safe message
-  goes back to the caller (see the error-mapping notes on each route).
-* create_app(review_runner=...) is the test seam: the offline tests inject a fake
-  runner, which is why the whole app is built inside a factory function.
+  goes back to the caller.
+* Every request gets an X-Request-ID and one structured log line with status,
+  duration and, for reviews, model calls, tokens and estimated cost.
+* create_app(review_runner=..., research_runner=...) is the test seam.
 """
 
-from contextlib import ExitStack
+from __future__ import annotations
+
 import os
+import threading
+import time
 
 import httpx
 from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, g, jsonify, render_template, request
 
-from app.graph.product_design_graph import build_graph, initial_state
-from scripts.test_retrieval import PROJECT_ROOT
+from app import config
+from app.observability import end_request, log, new_request
+from app.security import RateLimiter, check_public_url
 
+INFO, WARNING, ERROR = 20, 30, 40
 
 # --------------------------------------------------------------------------- #
-#  /review  -  LangGraph runner and public response shape                     #
+#  Shared services                                                            #
 # --------------------------------------------------------------------------- #
+
+
+class Services:
+    """Process-wide OpenAI client, Qdrant client and compiled review graph (lazy)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._ready = False
+
+    def _build(self):
+        from openai import OpenAI
+        from qdrant_client import QdrantClient
+        from app.graph.product_design_graph import build_graph
+
+        self.openai = OpenAI(timeout=config.openai_timeout(), max_retries=2)
+        self.qdrant = QdrantClient(url=config.qdrant_url(), timeout=30, check_compatibility=False)
+        self.graph = build_graph(self.openai, self.qdrant)
+        self._ready = True
+
+    def get(self):
+        if not self._ready:
+            with self._lock:
+                if not self._ready:
+                    self._build()
+        return self
+
+    def close(self):
+        if self._ready:
+            for client in (self.openai, self.qdrant):
+                try:
+                    client.close()
+                except Exception:
+                    pass
+            self._ready = False
+
+
+SERVICES = Services()
 
 
 def run_review(query):
-    """Run one UX review through the LangGraph workflow.
-
-    Input:  query (str) - the user question, already stripped and validated.
-    Output: the final LangGraph state dict (see ReviewState in the graph module).
-
-    The OpenAI and Qdrant clients are created here and owned by this request:
-    ExitStack closes both even if the graph raises, so nothing leaks between
-    requests. Request-owned clients are closed even if the existing graph fails.
-    """
-    from openai import OpenAI
-    from qdrant_client import QdrantClient
-
-    with ExitStack() as stack:
-        client = stack.enter_context(OpenAI(timeout=60, max_retries=2))
-        qdrant = QdrantClient(url=os.getenv("QDRANT_URL", "").strip() or "http://localhost:6333",
-                              timeout=30, check_compatibility=False)
-        stack.callback(qdrant.close)
-        return build_graph(client, qdrant).invoke(initial_state(query))
+    """Run one UX review through the LangGraph workflow; returns the final state."""
+    from app.graph.product_design_graph import initial_state
+    return SERVICES.get().graph.invoke(initial_state(query))
 
 
 def review_response(state):
-    """Turn the internal graph state into the public /review JSON.
-
-    Input:  state - the full LangGraph state, which also holds private fields such
-            as the complete knowledge text and the evaluator's internal scores.
-    Output: a dict with a fixed shape, always carrying the same keys:
+    """Turn the internal graph state into the public /review JSON (a whitelist).
 
         status                  "completed" | "needs_clarification" | "rejected"
         answer                  the review text, or None
         message                 the scope message when rejected, else None
         clarification_question  the follow-up question, or None
-        sources                 cited units, metadata only - never their text
+        sources                 retrieved units, metadata only - never their text.
+                                Each carries label, title, category, evidence_level,
+                                source, source_url, and (added) id + cited
         generation_attempts     how many times the answer was generated
-        metadata                detected platform/category, filters, fallback flag
-
-    Deliberately a whitelist rather than the raw state: the retrieved knowledge
-    text and the internal scores must not reach the client. Expose a fixed public
-    shape, not the internal graph state.
+        metadata                detected platform/category, filters, fallback flag,
+                                and (added) validated + retrieval_queries
     """
+    from app.graph.product_design_graph import cited_labels
+
     result = {
         "status": "completed", "answer": None, "message": None,
         "clarification_question": None, "sources": [], "generation_attempts": 0,
@@ -89,9 +115,11 @@ def review_response(state):
             "detected_category": state.get("detected_category"),
             "filters_applied": [
                 {"field": field, "match": match}
-                for field, match in state.get("retrieval_filters_applied", {}).items()
+                for field, match in (state.get("retrieval_filters_applied") or {}).items()
             ],
             "fallback_used": state.get("retrieval_fallback_used", False),
+            "validated": bool(state.get("validated", False)),
+            "retrieval_queries": list(state.get("retrieval_queries") or []),
         },
     }
     if not state["input_allowed"]:
@@ -100,51 +128,42 @@ def review_response(state):
         result.update(status="needs_clarification",
                       clarification_question=state["clarification_question"])
     else:
+        cited = cited_labels(state["answer"])
         result.update(answer=state["answer"], generation_attempts=state["retry_count"],
-                      sources=[{field: unit.get(field) for field in (
-                          "label", "title", "category", "evidence_level", "source", "source_url"
-                      )} for unit in state["retrieved_knowledge"]])
+                      sources=[{**{field: unit.get(field) for field in (
+                          "label", "title", "category", "evidence_level", "source", "source_url")},
+                          "id": unit.get("id"), "cited": unit.get("label") in cited}
+                          for unit in state["retrieved_knowledge"]])
     return result
 
 
 # --------------------------------------------------------------------------- #
-#  /visual-research  -  gateway to the n8n workflow                           #
+#  /visual-research input validation                                          #
 # --------------------------------------------------------------------------- #
-
-# Defaults for a plain local run. Both are overridable through .env, which is what
-# docker-compose does, since a container cannot reach the host's "localhost".
-VISUAL_RESEARCH_WEBHOOK = "http://localhost:5678/webhook/product-design-visual-research"
-VISUAL_RESEARCH_TIMEOUT = 120.0
 
 
 def visual_research_config():
-    """Return (webhook_url, timeout_seconds) for the n8n call.
-
-    Read at request time, like QDRANT_URL, so .env changes need no code change and
-    no rebuild in Docker. An unparsable or non-positive timeout falls back to
-    VISUAL_RESEARCH_TIMEOUT instead of failing the request.
-    """
-    url = os.getenv("N8N_VISUAL_RESEARCH_WEBHOOK_URL", "").strip() or VISUAL_RESEARCH_WEBHOOK
-    try:
-        timeout = float(os.getenv("N8N_VISUAL_RESEARCH_TIMEOUT_SECONDS", "").strip())
-    except ValueError:
-        timeout = 0.0
-    return url, timeout if timeout > 0 else VISUAL_RESEARCH_TIMEOUT
+    """(webhook_url, timeout_seconds); kept here for backward compatibility."""
+    return config.visual_research_config()
 
 
-def visual_research_payload(body):
-    """Validate the request body and build the exact payload sent to n8n.
+def _no_dns(host):
+    """Resolver for the network-free validation pass: every name counts as unresolved."""
+    return set()
 
-    Input:  body - whatever request.get_json(silent=True) produced (may be None).
-    Output: (payload, None) when valid, or (None, "human readable reason").
 
-    Rules: issue and principle are required non-empty strings; source_urls is a
-    non-empty list of non-empty strings; email is optional but must be a non-empty
-    string when present, because a missing key means "do not send email" further
-    down the workflow.
+def visual_research_payload(body, resolve=None):
+    """Validate the request body; return (payload, None) or (None, reason).
 
-    Return (payload, error). n8n validates again; this keeps bad input off the
-    network.
+    resolve: host -> addresses, passed to check_public_url. _no_dns gives a pass with
+    no network I/O; the default resolves every host name.
+
+    issue and principle: required non-empty strings (length-capped).
+    source_urls: non-empty list of public http(s) URLs, deduplicated, at most
+    MAX_SOURCE_URLS. Private, loopback, link-local and internal hosts are rejected
+    (the server fetches these URLs, so they must not reach internal services).
+    email: optional; a non-empty string when present (format is checked by the
+    email step, which reports "Invalid email address" without failing the research).
     """
     if not isinstance(body, dict):
         return None, "Request body must be a valid JSON object."
@@ -153,22 +172,72 @@ def visual_research_payload(body):
             return None, f"{field} is required."
         if not isinstance(body[field], str) or not body[field].strip():
             return None, f"{field} must be a non-empty string."
+        if len(body[field]) > config.MAX_QUERY_CHARS:
+            return None, f"{field} must be at most {config.MAX_QUERY_CHARS} characters."
     urls = body.get("source_urls")
     if not isinstance(urls, list) or not urls:
         return None, "source_urls must be a non-empty array."
     if any(not isinstance(url, str) or not url.strip() for url in urls):
         return None, "source_urls must contain only non-empty strings."
-    payload = {
-        "issue": body["issue"].strip(),
-        "principle": body["principle"].strip(),
-        "source_urls": [url.strip() for url in urls],
-    }
-    # A null email means "not provided"; anything else must be a usable address.
+    cleaned = []
+    for url in urls:
+        normalized, reason = check_public_url(url, resolve=resolve)
+        if reason:
+            return None, f"Each source URL {reason}."
+        if url.strip() not in cleaned:
+            cleaned.append(url.strip())
+    if len(cleaned) > config.MAX_SOURCE_URLS:
+        return None, f"source_urls must contain at most {config.MAX_SOURCE_URLS} URLs."
+    payload = {"issue": body["issue"].strip(), "principle": body["principle"].strip(),
+               "source_urls": cleaned}
     if body.get("email") is not None:
         if not isinstance(body["email"], str) or not body["email"].strip():
             return None, "email must be a non-empty string when provided."
+        if len(body["email"].strip()) > 254:
+            return None, "email must be at most 254 characters."
         payload["email"] = body["email"].strip()
     return payload, None
+
+
+def n8n_research(payload, logger_app=None):
+    """Proxy one request to the n8n workflow; returns (json_body, http_status).
+
+    Error mapping: timeout -> 504; unreachable -> 502; non-2xx -> 502 plus
+    upstream_status; non-JSON-object body -> 502; JSON object -> passed through.
+    """
+    url, timeout = config.visual_research_config()
+    try:
+        response = httpx.post(url, json=payload, timeout=timeout)
+    except httpx.TimeoutException:
+        log(ERROR, "visual_research.n8n_timeout", timeout_s=timeout)
+        return {"error": "The visual research workflow timed out."}, 504
+    except httpx.HTTPError as exc:
+        log(ERROR, "visual_research.n8n_unreachable", error=type(exc).__name__)
+        return {"error": "Unable to reach the visual research workflow."}, 502
+    if not response.is_success:
+        log(ERROR, "visual_research.n8n_error", upstream_status=response.status_code)
+        return {"error": "The visual research workflow returned an error.",
+                "upstream_status": response.status_code}, 502
+    try:
+        result = response.json()
+    except ValueError:
+        result = None
+    if not isinstance(result, dict):
+        log(ERROR, "visual_research.n8n_unreadable")
+        return {"error": "The visual research workflow returned an unreadable response."}, 502
+    return result, response.status_code
+
+
+def research_engine():
+    engine = config.env_str("VISUAL_RESEARCH_ENGINE", "python").lower()
+    return engine if engine in ("python", "n8n") else "python"
+
+
+def default_research_runner(payload):
+    if research_engine() == "n8n":
+        return n8n_research(payload)
+    from app.research.service import run_visual_research
+    return run_visual_research(payload, SERVICES.get().openai)
 
 
 # --------------------------------------------------------------------------- #
@@ -176,32 +245,84 @@ def visual_research_payload(body):
 # --------------------------------------------------------------------------- #
 
 
-def create_app(review_runner=None):
-    """Build the Flask app.
-
-    review_runner is the seam the offline tests use: pass a fake callable and no
-    OpenAI, Qdrant or n8n access happens at all. Production passes nothing and
-    gets run_review above.
-
-    Templates resolve to app/templates and static files to app/static, because
-    Flask(__name__) roots itself at the "app" package rather than the repo root.
-    """
-    load_dotenv(PROJECT_ROOT / ".env", override=False)
+def create_app(review_runner=None, research_runner=None):
+    """Build the Flask app. Pass fakes for review_runner / research_runner in tests."""
+    load_dotenv(config.PROJECT_ROOT / ".env", override=False)
     app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = config.MAX_BODY_BYTES
     runner = review_runner if review_runner is not None else run_review
+    research = research_runner if research_runner is not None else default_research_runner
+    limiter = RateLimiter()
 
+    # ---- request lifecycle: id, timing, one structured log line ---------- #
+    @app.before_request
+    def start_request():
+        g.metrics, g.metrics_token = new_request(request.headers.get("X-Request-ID"))
+        g.started = time.perf_counter()
+
+    @app.after_request
+    def finish_request(response):
+        metrics = getattr(g, "metrics", None)
+        if metrics is not None:
+            response.headers["X-Request-ID"] = metrics.request_id
+            if request.path != "/health" and not request.path.startswith("/static"):
+                fields = {"method": request.method, "path": request.path,
+                          "status": response.status_code,
+                          "duration_ms": round((time.perf_counter() - g.started) * 1000)}
+                if metrics.llm_calls or metrics.embedding_calls:
+                    fields.update(metrics.as_log_fields())
+                fields.update(getattr(g, "log_fields", {}))
+                log(INFO, "request", **fields)
+        return response
+
+    @app.teardown_request
+    def close_request(_exc):
+        token = getattr(g, "metrics_token", None)
+        if token is not None:
+            end_request(token)
+            g.metrics_token = None
+
+    @app.errorhandler(413)
+    def too_large(_exc):
+        return jsonify(error=f"Request body must be at most {config.MAX_BODY_BYTES} bytes."), 413
+
+    def rate_limited(route, default_limit):
+        allowed, retry_after = limiter.allow(f"{route}:{request.remote_addr}",
+                                             config.rate_limit(route, default_limit))
+        if allowed:
+            return None
+        response = jsonify(error="Too many requests. Please wait a moment and try again.")
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+
+    # ---- routes ---------------------------------------------------------- #
     @app.get("/")
     def index():
-        """The browser UI; it calls /review and /visual-research like any other client."""
         return render_template("index.html")
 
     @app.get("/health")
     def health():
         return jsonify(status="ok")
 
-    # ---- POST /review ---------------------------------------------------- #
-    # Input validation first (400 on anything malformed), then the graph, then the
-    # fixed public shape. Any unexpected exception is mapped to a generic 500.
+    @app.get("/ready")
+    def ready():
+        """Readiness: dependencies usable, without spending model tokens."""
+        checks = {"openai_key": bool(os.getenv("OPENAI_API_KEY", "").strip())}
+        try:
+            from qdrant_client import models
+            from app.rag.retrieval import check_collection
+            qdrant = SERVICES.get().qdrant
+            check_collection(qdrant, models)
+            count = qdrant.count(config.COLLECTION, exact=True).count
+            checks["qdrant"] = count > 0
+            checks["knowledge_units"] = count
+        except Exception as exc:
+            log(WARNING, "ready.qdrant_unavailable", error=type(exc).__name__)
+            checks["qdrant"] = False
+        ok = checks["openai_key"] and checks["qdrant"]
+        return jsonify(status="ready" if ok else "not_ready", checks=checks), 200 if ok else 503
+
     @app.post("/review")
     def review():
         body = request.get_json(silent=True)
@@ -214,56 +335,49 @@ def create_app(review_runner=None):
         query = body["query"].strip()
         if not query:
             return jsonify(error="query must not be empty."), 400
+        if len(query) > config.MAX_QUERY_CHARS:
+            return jsonify(error=f"query must be at most {config.MAX_QUERY_CHARS} characters."), 400
+        limited = rate_limited("REVIEW", 20)
+        if limited is not None:
+            return limited
         try:
-            return jsonify(review_response(runner(query)))
+            result = review_response(runner(query))
         except Exception as exc:
-            # Error mapping: any graph or provider failure becomes a 500 carrying a
-            # fixed message. Raw provider exceptions may contain credentials or
-            # request content, so only the exception class name is logged.
-            app.logger.error("Review failed (%s)", type(exc).__name__)
+            log(ERROR, "review.failed", error=type(exc).__name__,
+                upstream_status=getattr(exc, "status_code", None))
             return jsonify(error="Unable to complete the review. Please try again."), 500
+        g.log_fields = {"outcome": result["status"], "attempts": result["generation_attempts"],
+                        "validated": result["metadata"]["validated"]}
+        return jsonify(result)
 
-    # ---- POST /visual-research ------------------------------------------- #
-    # Error mapping for this route:
-    #   invalid body           -> 400  (never reaches the network)
-    #   n8n timed out          -> 504
-    #   n8n unreachable        -> 502
-    #   n8n returned non-2xx   -> 502 plus upstream_status
-    #   n8n returned non-JSON  -> 502
-    #   n8n returned JSON      -> passed through untouched, with its status code
     @app.post("/visual-research")
     def visual_research():
-        """Thin gateway: the research itself belongs to the n8n workflow, not to Flask."""
-        payload, error = visual_research_payload(request.get_json(silent=True))
+        body = request.get_json(silent=True)
+        # Everything that needs no network first: a malformed body is a 400 and does
+        # not count against the limit, as on /review.
+        payload, error = visual_research_payload(body, resolve=_no_dns)
         if error:
             return jsonify(error=error), 400
-        url, timeout = visual_research_config()
+        # The limit goes before the DNS lookups, so a flood cannot make the server
+        # resolve hosts for free.
+        limited = rate_limited("VISUAL_RESEARCH", 10)
+        if limited is not None:
+            return limited
+        payload, error = visual_research_payload(body)
+        if error:
+            return jsonify(error=error), 400
         try:
-            response = httpx.post(url, json=payload, timeout=timeout)
-        except httpx.TimeoutException:
-            app.logger.error("Visual research workflow timed out after %ss", timeout)
-            return jsonify(error="The visual research workflow timed out."), 504
-        except httpx.HTTPError as exc:
-            # Transport errors can echo the URL and headers back; log the type only.
-            app.logger.error("Visual research workflow unreachable (%s)", type(exc).__name__)
-            return jsonify(error="Unable to reach the visual research workflow."), 502
-        if not response.is_success:
-            app.logger.error("Visual research workflow returned HTTP %s", response.status_code)
-            return jsonify(error="The visual research workflow returned an error.",
-                           upstream_status=response.status_code), 502
-        try:
-            result = response.json()
-        except ValueError:
-            result = None
-        if not isinstance(result, dict):
-            app.logger.error("Visual research workflow returned a non-JSON-object body")
-            return jsonify(error="The visual research workflow returned an unreadable response."), 502
-        return jsonify(result), response.status_code
+            result, status = research(payload)
+        except Exception as exc:
+            log(ERROR, "visual_research.failed", error=type(exc).__name__)
+            return jsonify(error="Unable to complete the visual research. Please try again."), 500
+        g.log_fields = {"outcome": result.get("status"), "examples": len(result.get("examples") or []),
+                        "engine": research_engine() if research_runner is None else "injected"}
+        return jsonify(result), status
 
     return app
 
 
 if __name__ == "__main__":
-    # Defaults keep local runs on loopback; the container sets HOST=0.0.0.0.
     create_app().run(host=os.getenv("HOST", "").strip() or "127.0.0.1",
-                     port=int(os.getenv("PORT", "").strip() or 5000), debug=False)
+                     port=int(os.getenv("PORT", "").strip() or 5000), debug=False, threaded=True)

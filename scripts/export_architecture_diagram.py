@@ -10,7 +10,7 @@ import sys
 
 import httpx
 
-from scripts.test_retrieval import PROJECT_ROOT
+from app.config import PROJECT_ROOT
 
 SOURCE = PROJECT_ROOT / "docs" / "diagram_architecture.mmd"
 OUTPUT = PROJECT_ROOT / "docs" / "diagram_architecture.png"

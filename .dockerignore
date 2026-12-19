@@ -11,3 +11,5 @@ Dockerfile
 .dockerignore
 docker-compose.yml
 qdrant_storage/
+eval/
+tests/__pycache__/

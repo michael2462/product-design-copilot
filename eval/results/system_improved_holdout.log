@@ -1,0 +1,28 @@
+H02: expected=completed            got=completed            OK   9.5s
+H03: expected=completed            got=completed            OK   9.8s
+H04: expected=completed            got=completed            OK  10.2s
+H01: expected=completed            got=completed            OK  10.4s
+H08: expected=needs_clarification  got=needs_clarification  OK   1.5s
+H09: expected=needs_clarification  got=needs_clarification  OK   1.2s
+H10: expected=needs_clarification  got=needs_clarification  OK   1.1s
+H11: expected=rejected             got=rejected             OK   1.2s
+H12: expected=rejected             got=rejected             OK   1.0s
+H07: expected=completed            got=completed            OK   6.6s
+H05: expected=completed            got=completed            OK   7.6s
+H13: expected=rejected             got=rejected             OK   1.1s
+H14: expected=rejected             got=rejected             OK   1.0s
+H15: expected=rejected             got=rejected             OK   1.0s
+H16: expected=rejected             got=rejected             OK   1.0s
+H06: expected=completed            got=completed            OK   8.7s
+{
+  "triage_accuracy": 1.0,
+  "triage_accuracy_completed": 1.0,
+  "triage_accuracy_needs_clarification": 1.0,
+  "triage_accuracy_rejected": 1.0,
+  "triage_errors": 0,
+  "cost_per_rejected": 0.000299,
+  "chat_calls_per_rejected": 1,
+  "cost_per_needs_clarification": 0.000312,
+  "chat_calls_per_needs_clarification": 1
+}
+Saved eval/results/system_improved_holdout.json
