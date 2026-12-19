@@ -21,3 +21,7 @@ Thumbs.db
 
 # Evaluation caches (embeddings, rewrites); results in eval/results are kept
 eval/.cache/
+
+# Vercel CLI link and the OIDC token it downloads
+.vercel
+.env.local
