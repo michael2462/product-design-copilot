@@ -206,7 +206,7 @@
     if (!(err instanceof ApiError)) { return "Something went wrong in this page."; }
     if (err.kind === "unreachable") {
       return navigator.onLine
-        ? "The copilot is not responding. Check that it is running locally, then try again."
+        ? "The copilot is not responding right now. Please try again in a moment."
         : "Your browser reports no network connection.";
     }
     if (err.kind === "timeout") {

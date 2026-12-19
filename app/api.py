@@ -236,6 +236,22 @@ def n8n_research(payload, logger_app=None):
     return result, response.status_code
 
 
+def failure_response(exc, default):
+    """(status, message) for a failed request: explain the causes a visitor should know.
+
+    * OpenAI spend limit reached (project hard limit / prepaid balance) -> 503
+    * Qdrant unreachable, e.g. a free cluster suspended for inactivity -> 503
+    * anything else -> 500 with the generic message
+    """
+    from app.rag.llm import is_budget_error
+    from app.research.service import BUDGET_MESSAGE
+    if is_budget_error(exc):
+        return 503, BUDGET_MESSAGE
+    if type(exc).__module__.startswith("qdrant_client"):
+        return 503, "The knowledge base is temporarily unavailable. Please try again in a few minutes."
+    return 500, default
+
+
 def research_engine():
     engine = config.env_str("VISUAL_RESEARCH_ENGINE", "python").lower()
     return engine if engine in ("python", "n8n") else "python"
@@ -399,8 +415,10 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
             result = review_response(runner(query))
         except Exception as exc:
             log(ERROR, "review.failed", error=type(exc).__name__,
-                upstream_status=getattr(exc, "status_code", None))
-            return jsonify(error="Unable to complete the review. Please try again."), 500
+                upstream_status=getattr(exc, "status_code", None),
+                upstream_code=getattr(exc, "code", None) if isinstance(getattr(exc, "code", None), str) else None)
+            status, message = failure_response(exc, "Unable to complete the review. Please try again.")
+            return jsonify(error=message), status
         g.log_fields = {"outcome": result["status"], "attempts": result["generation_attempts"],
                         "validated": result["metadata"]["validated"]}
         return jsonify(result)
@@ -430,7 +448,8 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
             result, status = research(payload)
         except Exception as exc:
             log(ERROR, "visual_research.failed", error=type(exc).__name__)
-            return jsonify(error="Unable to complete the visual research. Please try again."), 500
+            status, message = failure_response(exc, "Unable to complete the visual research. Please try again.")
+            return jsonify(error=message), status
         g.log_fields = {"outcome": result.get("status"), "examples": len(result.get("examples") or []),
                         "engine": research_engine() if research_runner is None else "injected"}
         return jsonify(result), status

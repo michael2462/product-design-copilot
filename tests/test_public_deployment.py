@@ -124,6 +124,26 @@ class PublicApiTests(unittest.TestCase):
                                 headers={"X-Forwarded-For": "198.51.100.2"})
         self.assertEqual([first.status_code, same.status_code, other.status_code], [200, 429, 200])
 
+    def test_openai_spend_limit_gets_a_clear_503(self):
+        exc = RuntimeError("429 sk-secret")
+        exc.code = "project_spend_limit_exceeded"
+        self.runner.side_effect = exc
+        response = self.client().post("/review", json={"query": "q"})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("monthly AI budget", response.json["error"])
+        self.assertNotIn("sk-secret", response.get_data(as_text=True))
+
+    def test_unreachable_knowledge_base_gets_a_clear_503(self):
+        from qdrant_client.http.exceptions import ResponseHandlingException
+        self.runner.side_effect = ResponseHandlingException(ConnectionError("suspended"))
+        response = self.client().post("/review", json={"query": "q"})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("knowledge base", response.json["error"])
+
+    def test_other_failures_stay_generic_500(self):
+        self.runner.side_effect = RuntimeError("boom")
+        self.assertEqual(self.client().post("/review", json={"query": "q"}).status_code, 500)
+
     def test_security_headers(self):
         response = self.client().get("/")
         self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")

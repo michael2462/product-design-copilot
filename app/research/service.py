@@ -44,6 +44,8 @@ from app.research.result_cache import FileCache
 from app.security import check_public_url
 
 MAX_RANK_CANDIDATES = 20
+BUDGET_MESSAGE = ("This demo's monthly AI budget has been used up. "
+                  "It resets at the start of next month.")
 MAX_EXAMPLES = 5
 RESULT_CACHE = FileCache(config.research_cache_dir(), ttl=3600, max_items=256)
 EMAIL_PATTERN = re.compile(r"^\S+@[^\s@]+\.[^\s@]+$")
@@ -157,7 +159,11 @@ def research(payload, client):
     try:
         picked = rank(client, payload["issue"], payload["principle"], pool)
     except Exception as exc:
-        log(40, "visual_research.ranking_failed", error=type(exc).__name__, **stats)
+        log(40, "visual_research.ranking_failed", error=type(exc).__name__,
+            budget=llm.is_budget_error(exc), **stats)
+        if llm.is_budget_error(exc):
+            return {"status": "ranking_error", **base, "examples": [],
+                    "error": BUDGET_MESSAGE}, 503
         return {"status": "ranking_error", **base, "examples": [],
                 "error": "Visual references could not be ranked. Please try again."}, 502
     available = images_available([c["visual_url"] for c, _, _ in picked])

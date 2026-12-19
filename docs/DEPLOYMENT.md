@@ -68,7 +68,7 @@ Five independent layers, from the outermost:
    (`RATE_LIMIT_*_PER_MINUTE`). `TRUST_PROXY_HEADERS=true` makes the app read the real
    client IP from Vercel's `X-Forwarded-For`; without it every visitor would share
    Vercel's address.
-2. **Global daily cap** across all instances: 150 reviews and 75 researches per UTC day
+2. **Global daily cap** across all instances: 30 reviews and 15 researches per UTC day
    (`DAILY_LIMIT_*`). Counters live in the `pdc_usage` Qdrant collection, so every
    instance shares them. Once a cap is reached the API answers 429 "The public demo
    has reached today's usage limit", with `Retry-After` set to UTC midnight.
@@ -79,13 +79,18 @@ Five independent layers, from the outermost:
    checked against private and internal addresses (SSRF protection). Image checks
    skip the site list, because images are served from CDNs, but keep the address
    checks.
-5. **OpenAI hard ceiling**: a dedicated OpenAI project key with a monthly budget, and
-   prepaid credits with auto-recharge off.
+5. **OpenAI hard ceiling**: the demo uses its own OpenAI project, "Product Design
+   Copilot – public demo", whose key is used nowhere else. The project has a monthly
+   spend limit of **$5** with **"Enforce a hard limit"** on, so OpenAI itself rejects
+   requests past $5 (HTTP 429 `project_spend_limit_exceeded`). The app recognises that
+   error and tells the visitor "This demo's monthly AI budget has been used up. It
+   resets at the start of next month." instead of a generic failure. OpenAI notes
+   enforcement is not instantaneous, so spend can exceed $5 by a few cents.
 
 Measured cost: about **$0.003 per review** and a similar amount per visual research
-(gpt-4.1-mini, measured on 2026-12-19). At the daily caps the worst case is about
-$0.60/day, roughly $18/month, if someone exhausted the caps every day. Normal portfolio
-traffic costs cents.
+(gpt-4.1-mini, measured on 2026-12-19). The daily caps (30 + 15) allow about
+$0.15/day, roughly $4.50/month, if someone exhausted them every day. That keeps a
+single bad day from consuming the whole $5. Normal portfolio traffic costs cents.
 
 Other protections: the API key and all credentials are server-side environment
 variables only and never reach the browser. Provider errors are logged as exception
@@ -97,13 +102,13 @@ michaelsheinberg.com), `nosniff`, a referrer policy and a permissions policy.
 
 | Variable | Production value | Secret |
 |---|---|---|
-| `OPENAI_API_KEY` | key of the dedicated OpenAI project | **yes** |
+| `OPENAI_API_KEY` | key of the dedicated OpenAI project ($5 hard limit) | **yes** |
 | `QDRANT_URL` | `https://<cluster>.us-east-1-0.aws.cloud.qdrant.io:6333` | **yes** |
 | `QDRANT_API_KEY` | Qdrant Cloud database API key | **yes** |
 | `PORT` | `8080` (gunicorn binds `$PORT`; Vercel routes to it) | no |
 | `TRUST_PROXY_HEADERS` | `true` | no |
 | `EMAIL_ENABLED` | `false` | no |
-| `DAILY_LIMIT_REVIEW` / `DAILY_LIMIT_VISUAL_RESEARCH` | `150` / `75` | no |
+| `DAILY_LIMIT_REVIEW` / `DAILY_LIMIT_VISUAL_RESEARCH` | `30` / `15` | no |
 | `RATE_LIMIT_REVIEW_PER_MINUTE` / `RATE_LIMIT_VISUAL_RESEARCH_PER_MINUTE` | `5` / `3` | no |
 | `OPENAI_CHAT_MODEL` | `gpt-4.1-mini` | no |
 | `VISUAL_RESEARCH_ENGINE` | `python` | no |
@@ -172,9 +177,50 @@ directly.
 | Anytime | `curl https://copilot.michaelsheinberg.com/ready` → `{"status":"ready", "checks": {"knowledge_units": 82, ...}}` |
 | Weekly (optional) | Vercel dashboard → Logs: look for `review.failed`, `daily_budget.exhausted`, `visual_research.ranking_failed` |
 | Monthly | OpenAI usage page for the demo project; Vercel → Usage (Hobby includes 4 h active CPU/month) |
-| If `/ready` shows `qdrant: false` | Qdrant Cloud console → cluster suspended? Reactivate it. If it was deleted, create a new free cluster, re-index (section 5), update `QDRANT_URL` / `QDRANT_API_KEY`, redeploy |
+| If `/ready` shows `qdrant: false` | Follow section 7.1 |
 | Rotating a key | Create the new key, update the Vercel variable, `npx vercel redeploy <production-url>`, then revoke the old key |
 | Dependency updates | Update `requirements.txt` and `constraints.txt`, run the tests, then a preview deploy before promoting |
+
+### 7.1 Qdrant free tier: inactivity and recovery
+
+**Policy.** Qdrant suspends a free cluster after **1 week without use** and deletes
+it **4 weeks** after that unless it is reactivated. A suspended cluster serves no
+requests; deletion cannot be undone.
+
+**Prevention.** `vercel.json` schedules a daily Vercel cron job (06:17 UTC) that calls
+`/ready`. `/ready` queries the knowledge-base collection and counts its points, so the
+cluster is used every day even when nobody visits the demo. Qdrant does not document
+exactly what counts as "use", so this is a strong safeguard, not a guarantee. Qdrant
+also emails the account owner before suspending and deleting a cluster: do not filter
+those emails out.
+
+**Symptoms.** Reviews fail with "The knowledge base is temporarily unavailable. Please
+try again in a few minutes." (HTTP 503), and `/ready` returns 503 with
+`"qdrant": false`.
+
+**Recovery A: cluster suspended (about 2 minutes, nothing is lost).**
+1. Sign in at https://cloud.qdrant.io → Clusters → the demo cluster shows "Suspended".
+2. Click **Reactivate** (CLI equivalent: `qcloud cluster unsuspend <cluster-id>`).
+3. Wait until the status is "Healthy", then open `/ready`: it should show
+   `"knowledge_units": 82`. No redeploy is needed: URL and key are unchanged.
+
+**Recovery B: cluster deleted (about 10 minutes).**
+1. Qdrant Cloud → Create cluster → **Free**, AWS `us-east-1`.
+2. Cluster → API Keys → create a database key. Copy the cluster URL and the key.
+3. Put them in the local `.env` as `QDRANT_CLOUD_URL` and `QDRANT_CLOUD_API_KEY`, then
+   re-index the knowledge base into the new cluster (creates the collection, writes
+   all 82 units, about 20 seconds and $0.001 of embeddings):
+   ```bash
+   QDRANT_URL=$QDRANT_CLOUD_URL QDRANT_API_KEY=$QDRANT_CLOUD_API_KEY \
+       python scripts/ingest_knowledge_base.py --create-collection
+   ```
+   The healthy summary is 82 / 82 / 82 / 0.
+4. Update `QDRANT_URL` and `QDRANT_API_KEY` in Vercel (Settings → Environment
+   Variables), then `npx vercel redeploy <production-url>`.
+5. Check `/ready` (`"knowledge_units": 82`) and run one review.
+
+The daily usage counters (`pdc_usage`) are recreated automatically on the first
+request.
 
 Logs: one JSON line per request with status, duration, model calls, tokens and
 estimated cost. Hobby keeps runtime logs for 1 hour.
@@ -205,7 +251,7 @@ Emergency switches, each followed by a redeploy:
 |---|---|---|
 | Vercel | Hobby | $0 (non-commercial use; pauses instead of billing if limits are exceeded) |
 | Qdrant Cloud | Free tier | $0 (card on file, not charged) |
-| OpenAI | Pay as you go, dedicated project | Cents per month at normal traffic; at most about $18/month at the daily caps, below the project budget |
+| OpenAI | Dedicated project, **$5/month hard limit** | Cents per month at normal traffic; never more than $5 |
 | Domain | Existing michaelsheinberg.com | $0 extra |
 | GitHub | Private repository | $0 |
-| **Total** | | **≈ $0–1/month typical** |
+| **Total** | | **≈ $0–1/month typical, $5/month maximum** |

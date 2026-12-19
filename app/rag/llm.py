@@ -31,6 +31,15 @@ class LLMError(RuntimeError):
     """The model returned something unusable (refusal, truncation, empty, bad JSON)."""
 
 
+BUDGET_ERROR_CODES = {"project_spend_limit_exceeded", "organization_spend_limit_exceeded",
+                      "insufficient_quota"}
+
+
+def is_budget_error(exc):
+    """OpenAI refused because the spend limit or prepaid balance is used up (HTTP 429)."""
+    return getattr(exc, "code", None) in BUDGET_ERROR_CODES
+
+
 def _complete(client, system, data, *, max_tokens, temperature, response_format=None):
     model = config.chat_model()
     options = {"response_format": response_format} if response_format else {}
