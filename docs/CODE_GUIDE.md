@@ -165,7 +165,7 @@ keeps working.
 | `scripts/test_metadata_retrieval.py` | real triage + retrieval | yes |
 | `scripts/test_visual_research_live.py` | real Flask → research round trip | yes |
 
-`tests/` holds 77 tests, the legacy offline suites 19; none needs an API key, Qdrant,
+`tests/` holds 90 tests, the legacy offline suites 19; none needs an API key, Qdrant,
 n8n or network access. `eval/` measures quality and cost against labelled data; see
 `eval/README.md`.
 

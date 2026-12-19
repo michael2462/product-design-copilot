@@ -185,10 +185,10 @@ place of the examples.
 |---|---|
 | Input | `user_query` |
 | Triage | `input_allowed`, `input_guardrail_reason`, `context_sufficient`, `clarification_question`, `search_query` |
-| Metadata hints (reported only) | `detected_platform`, `detected_category`, `preferred_evidence_levels` |
-| Retrieval | `retrieval_queries`, `retrieved_knowledge`, and, kept for API compatibility, `retrieval_filters_applied` (always empty), `retrieval_fallback_used`, `retrieval_fallback_reason`, `retrieval_broad_search_used` |
+| Metadata hints (reported only) | `detected_platform`, `detected_category` |
+| Retrieval | `retrieval_queries`, `retrieved_knowledge` (the API's `metadata.filters_applied` and `metadata.fallback_used` are now constants, `[]` and `false`, kept for compatibility) |
 | Generation | `answer`, `retry_count` |
-| Verification | `output_allowed`, `output_guardrail_reason`, `evaluation_passed`, `evaluation_feedback`, `unsupported_claims`, `validated`, `best_answer`, `best_score` |
+| Verification | `evaluation_passed`, `evaluation_feedback`, `unsupported_claims`, `validated`, `best_answer`, `best_score` |
 
 `initial_state(query)` rejects an empty query and seeds every field, so no node reads an
 undefined key. `retry_count` counts **completed** generation attempts including the first and is
@@ -593,11 +593,12 @@ The consistent rule: **fail closed, and never leak internals.**
 |---|---|
 | `tests/test_graph.py` (20) | every route; call counts per path (1 for a rejection or clarification, 3 for a completed review); retry with feedback; citation checks; unsupported claims block approval; fail-closed verification; termination; override handling |
 | `tests/test_rag.py` (12) | strict schema requests; refusal, truncation and empty replies raise; usage accounting; rank fusion and tie order; collection geometry; embedding validation; unit labelling |
-| `tests/test_api.py` (16) | original keys unchanged; `id`/`cited`/`validated`; length, size and rate limits (including that the limit precedes DNS lookups); request IDs; `/health` unchanged; `/ready`; SSRF rejection before any fetch; engine failure and status pass-through |
-| `tests/test_research.py` (20) | extraction (article scope, `srcset`/`picture`, junk filtering, size variants, malformed HTML); shortlist; ranking enum and deduplication; candidate IDs never shown; contract; unavailable images; result cache reused by email; email reasons; ranking failure not cached; the real fetch path over a mock transport (decoding, caching, redirect re-checks, non-HTML, size cap, image probe) |
+| `tests/test_api.py` (17) | original keys unchanged (`filters_applied`/`fallback_used` as constants); `/email-status`; `id`/`cited`/`validated`; length, size and rate limits (including that the limit precedes DNS lookups); request IDs; `/health` unchanged; `/ready`; SSRF rejection before any fetch; engine failure and status pass-through |
+| `tests/test_research.py` (29) | extraction (article scope, `srcset`/`picture`, junk filtering, size variants, malformed HTML); shortlist; ranking enum and deduplication; candidate IDs never shown; contract; unavailable images; result cache reused by email; email reasons; ranking failure not cached; the real fetch path over a mock transport (decoding, caching, redirect re-checks, non-HTML, size cap, image probe); the file result cache (shared between instances, expiry, corrupt or missing files, keys never used as paths, unwritable folder, pruning); the email availability check (cached, unreachable, unhealthy) |
+| `tests/test_n8n_workflow.py` (3) | the committed workflow: webhook `webhookId`, POST and path; send-only branch wiring; no credential IDs |
 | `tests/test_security.py` (9) | public URLs and normalization; markdown links; internal targets in every notation; DNS to private addresses; unresolvable hosts; allowlist; length; sliding window; disabled limit |
 
-`python -m unittest discover -s tests -t .` runs these **77 tests** with fake OpenAI and Qdrant
+`python -m unittest discover -s tests -t .` runs these **90 tests** with fake OpenAI and Qdrant
 clients and no network.
 
 The version-1 suites are kept as regression tests: `scripts/test_api.py` (6),
@@ -651,9 +652,9 @@ first chips, visual examples, the email action and the details drawer.
    retrieval.
 6. **English-only** knowledge base and prompts.
 7. **The research principle is derived heuristically**: the title of the first cited source.
-8. **Per-process limits and caches.** The rate limiter and the research caches live in each
-   gunicorn worker's memory: the effective limit is per worker, and a cached result is only
-   reused by the worker that produced it.
+8. **Per-process rate limiter.** The rate limiter lives in each gunicorn worker's memory, so the
+   effective limit is per worker. The research result cache is shared by the workers through
+   files (`RESEARCH_CACHE_DIR`), on one host only.
 9. **DNS rebinding.** URLs are checked before each request, but the address the HTTP client
    connects to is resolved again; a host that changes its DNS answer between the check and the
    connection is not caught. An allowlist (`VISUAL_RESEARCH_ALLOWED_HOSTS`) closes this.

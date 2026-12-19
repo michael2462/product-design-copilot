@@ -23,8 +23,6 @@ CATEGORIES = {
     "dashboards-data-visualization": "11-dashboards-data-visualization",
     "human-ai-interaction": "09-human-ai-interaction",
 }
-STRONG_EVIDENCE = ["official-standard", "research-backed", "official-guideline",
-                   "established-ux-guideline"]
 
 _PATTERNS = {
     "accessibility": r"\b(accessib\w*|keyboard|screen reader|wcag)\b",
@@ -36,7 +34,7 @@ _PATTERNS = {
 def detect_metadata(query):
     """Guess platform and category from keywords alone.
 
-    Output: {"detected_platform", "detected_category", "preferred_evidence_levels"}.
+    Output: {"detected_platform", "detected_category"}.
     "mobile" comes from words like ios/android and is cancelled by "desktop" or
     "non-mobile". A category is returned only when exactly one category matches.
     """
@@ -46,5 +44,4 @@ def detect_metadata(query):
         platform = None
     matches = [category for category, pattern in _PATTERNS.items() if re.search(pattern, text)]
     category = matches[0] if len(matches) == 1 else None
-    return {"detected_platform": platform, "detected_category": category,
-            "preferred_evidence_levels": list(STRONG_EVIDENCE)}
+    return {"detected_platform": platform, "detected_category": category}

@@ -18,8 +18,8 @@ Why multi-query fusion
     a short retrieval query in UX terminology at no extra model call. Searching with
     both and fusing the rankings keeps every hit the literal question finds, while
     adding the principle the symptom points at. On the 66-query benchmark in
-    eval/datasets/retrieval.jsonl this raised Hit@5 from 0.94 to 0.98+ and MRR from
-    0.85 to 0.90 (see docs/ENGINEERING_REPORT.md).
+    eval/datasets/retrieval.jsonl this raised Hit@5 from 0.94 to 1.00 and MRR from
+    0.85 to 0.93 (see docs/ENGINEERING_REPORT.md, section 5.2).
 
 What was measured and NOT adopted (same benchmark): BM25 and dense+BM25 hybrid
 search (no gain over dense on this corpus), embedding applies_to/tags into the

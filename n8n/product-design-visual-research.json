@@ -6,6 +6,7 @@
       "name": "POST Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
+      "webhookId": "9b48e929-3749-4490-ad6e-0bc714810491",
       "position": [
         0,
         0

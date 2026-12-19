@@ -15,11 +15,13 @@ Pipeline
        the schema's enum restricts candidate_id to real candidates, so the model
        cannot invent an image or a URL
     5. drop any selected image that does not actually load (hotlink-blocked, 404)
-    6. cache the result for an hour, so "Email this research" sends exactly what the
-       user saw instead of re-running (and re-paying for) a non-deterministic search
+    6. cache the result for an hour in a directory shared by all worker processes
+       (result_cache.py), so "Email this research" sends exactly what the user saw
+       instead of re-running (and re-paying for) a non-deterministic search
 
 Email stays in n8n: the result is posted to the workflow with "examples" attached,
 which takes the workflow's send-only branch (no fetching, no OpenAI call there).
+email_service_available() tells the UI in advance whether that n8n instance is up.
 """
 
 from __future__ import annotations
@@ -27,7 +29,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 import time
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -35,12 +39,13 @@ from app import config
 from app.observability import log
 from app.rag import llm
 from app.research.extract import extract_candidates
-from app.research.fetch import TTLCache, fetch_pages, images_available
+from app.research.fetch import fetch_pages, images_available
+from app.research.result_cache import FileCache
 from app.security import check_public_url
 
 MAX_RANK_CANDIDATES = 20
 MAX_EXAMPLES = 5
-RESULT_CACHE = TTLCache(3600, max_items=256)
+RESULT_CACHE = FileCache(config.research_cache_dir(), ttl=3600, max_items=256)
 EMAIL_PATTERN = re.compile(r"^\S+@[^\s@]+\.[^\s@]+$")
 TOKEN = re.compile(r"[a-z0-9]+")
 # Internal candidate ids ("visual_13") are meaningless to the reader; the prompt forbids
@@ -166,6 +171,33 @@ def research(payload, client):
         unavailable=len(picked) - sum(available), examples=len(examples),
         ms=round((time.perf_counter() - started) * 1000))
     return result, 200
+
+
+EMAIL_CHECK_SECONDS = 30
+_email_check = {"at": float("-inf"), "available": False}
+_email_check_lock = threading.Lock()
+
+
+def email_service_available():
+    """Is the n8n instance that sends the email up? Cached for EMAIL_CHECK_SECONDS.
+
+    Asks n8n's built-in /healthz endpoint on the webhook's host: no workflow runs and
+    no email is sent. It proves n8n is running, not that the workflow is active, so
+    send_email() still reports any failure of the real send.
+    """
+    with _email_check_lock:
+        if time.monotonic() - _email_check["at"] < EMAIL_CHECK_SECONDS:
+            return _email_check["available"]
+    url, _ = config.visual_research_config()
+    parts = urlsplit(url)
+    try:
+        available = httpx.get(f"{parts.scheme}://{parts.netloc}/healthz",
+                              timeout=2.0).status_code == 200
+    except httpx.HTTPError:
+        available = False
+    with _email_check_lock:
+        _email_check.update(at=time.monotonic(), available=available)
+    return available
 
 
 def send_email(payload, result):

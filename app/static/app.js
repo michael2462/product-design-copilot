@@ -476,7 +476,6 @@
 
   function retrievalDetails(review, research) {
     var meta = review.metadata || {};
-    var filters = Array.isArray(meta.filters_applied) ? meta.filters_applied : [];
     var sources = Array.isArray(review.sources) ? review.sources : [];
 
     var parts = [el("dl", { className: "kv" }, [
@@ -485,8 +484,6 @@
             review.generation_attempts == null ? "0" : String(review.generation_attempts)),
       kvRow("Detected platform", meta.detected_platform),
       kvRow("Detected category", meta.detected_category),
-      kvRow("Filters applied", filters.map(function (f) { return f.field + " = " + f.match; })),
-      kvRow("Fallback used", meta.fallback_used == null ? "" : String(meta.fallback_used)),
       kvRow("Answer validated", meta.validated == null ? "" : (meta.validated ? "yes" : "no")),
       kvRow("Searched for", meta.retrieval_queries, true)
     ])];
@@ -530,6 +527,22 @@
     }
 
     return drawer("View retrieval details", el("div", { className: "drawer__panel" }, parts));
+  }
+
+  /* Email is sent by the n8n workflow, outside this app. Ask the server whether it is
+     up before offering the button; one shared answer is reused for 30 seconds. */
+  var emailCheck = null;
+  var emailCheckedAt = 0;
+
+  function emailAvailable() {
+    if (!emailCheck || Date.now() - emailCheckedAt > 30000) {
+      emailCheckedAt = Date.now();
+      emailCheck = fetch("/email-status", { headers: { Accept: "application/json" } })
+        .then(function (response) { return response.ok ? response.json() : null; })
+        .then(function (data) { return Boolean(data && data.available === true); })
+        .catch(function () { return false; });
+    }
+    return emailCheck;
   }
 
   /* Email is a secondary action on a finished answer, revealed only when asked for. */
@@ -618,7 +631,16 @@
     });
     input.addEventListener("input", function () { error.textContent = ""; });
 
-    row.appendChild(toggle);
+    /* No research inputs means nothing to email. */
+    if (payload) {
+      row.appendChild(toggle);
+      emailAvailable().then(function (available) {
+        if (available) { return; }
+        toggle.disabled = true;
+        toggle.textContent = "Email unavailable";
+        toggle.title = "The email service is not running right now. The research above is unaffected.";
+      });
+    }
     row.appendChild(retrievalDetails(review, research));
 
     turn.add(row);

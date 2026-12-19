@@ -89,16 +89,14 @@ class ReviewState(TypedDict):
     context_sufficient          enough context to review without asking back
     clarification_question      the single follow-up question, when needed
     search_query                triage's retrieval query in UX terminology ("" if none)
-    detected_platform / detected_category / preferred_evidence_levels
+    detected_platform / detected_category
                                 keyword hints, reported in the API metadata
-    retrieval_*                 retrieval diagnostics reported in the API metadata
+    retrieval_queries           the queries actually searched, reported in the API metadata
     retrieved_knowledge         the fused top-5 units, full text plus attribution
     answer                      the current answer text
     retry_count                 completed generation attempts, capped at MAX_ATTEMPTS
-    output_allowed              did the deterministic checks pass for the last answer
-    output_guardrail_reason     which checks failed, as text
     evaluation_passed           did verification approve the last answer
-    evaluation_feedback         corrections handed to the next generation
+    evaluation_feedback         why it was not approved: corrections for the next generation
     unsupported_claims          claims the verifier could not ground (last attempt)
     validated                   the returned answer passed every check
     best_answer / best_score    best candidate so far, used by validation_fallback
@@ -111,17 +109,10 @@ class ReviewState(TypedDict):
     search_query: str
     detected_platform: str | None
     detected_category: str | None
-    preferred_evidence_levels: list[str]
-    retrieval_filters_applied: dict
-    retrieval_fallback_used: bool
-    retrieval_fallback_reason: str
-    retrieval_broad_search_used: bool
     retrieval_queries: list[str]
     retrieved_knowledge: list[dict]
     answer: str
     retry_count: int
-    output_allowed: bool
-    output_guardrail_reason: str
     evaluation_passed: bool
     evaluation_feedback: str
     unsupported_claims: list[str]
@@ -138,11 +129,8 @@ def initial_state(query: str) -> ReviewState:
         "user_query": query.strip(), "input_allowed": False, "input_guardrail_reason": "",
         "context_sufficient": False, "clarification_question": "", "search_query": "",
         **detect_metadata(""),
-        "retrieval_filters_applied": {}, "retrieval_fallback_used": False,
-        "retrieval_fallback_reason": "", "retrieval_broad_search_used": False,
         "retrieval_queries": [], "retrieved_knowledge": [], "answer": "", "retry_count": 0,
-        "output_allowed": False, "output_guardrail_reason": "", "evaluation_passed": False,
-        "evaluation_feedback": "", "unsupported_claims": [], "validated": False,
+        "evaluation_passed": False, "evaluation_feedback": "", "unsupported_claims": [], "validated": False,
         "best_answer": "", "best_score": -1,
     }
 
@@ -240,12 +228,7 @@ def build_graph(client, qdrant):
         result = retrieve(state["user_query"], client, qdrant, search_queries=extra)
         if not result.units:
             raise ValueError("No knowledge retrieved; cannot produce a grounded review")
-        return {
-            "retrieved_knowledge": result.units, "retrieval_queries": result.queries,
-            "retrieval_filters_applied": {}, "retrieval_broad_search_used": True,
-            "retrieval_fallback_used": False,
-            "retrieval_fallback_reason": "",
-        }
+        return {"retrieved_knowledge": result.units, "retrieval_queries": result.queries}
 
     # ---- GENERATION ----------------------------------------------------- #
     def generate_review(state: ReviewState):
@@ -258,7 +241,6 @@ def build_graph(client, qdrant):
             data.update(previous_answer=state["answer"], revision_feedback=state["evaluation_feedback"])
         answer = llm.text(client, system=GENERATION_PROMPT, data=data)
         return {"answer": answer, "retry_count": state["retry_count"] + 1,
-                "output_allowed": False, "output_guardrail_reason": "",
                 "evaluation_passed": False, "unsupported_claims": []}
 
     # ---- VERIFICATION --------------------------------------------------- #
@@ -301,10 +283,8 @@ def build_graph(client, qdrant):
         best_answer, best_score = state["best_answer"], state["best_score"]
         if not best_answer or score > best_score:
             best_answer, best_score = answer, score
-        reason = " ".join(problems)
-        return {"output_allowed": not citation_problems(answer, labels),
-                "output_guardrail_reason": reason, "evaluation_passed": passed,
-                "evaluation_feedback": reason, "unsupported_claims": claims,
+        return {"evaluation_passed": passed, "evaluation_feedback": " ".join(problems),
+                "unsupported_claims": claims,
                 "validated": passed, "best_answer": best_answer, "best_score": best_score}
 
     def validation_fallback(state: ReviewState):
@@ -373,8 +353,8 @@ def main():
             mark = "*" if unit["label"] in cited else " "
             print(f"{mark}[{unit['label']}] {unit.get('title')}  (score {unit.get('score')})")
         print(f"\nGeneration attempts: {result['retry_count']}; validated: {result['validated']}")
-        if result["output_guardrail_reason"]:
-            print(f"Last verification: {result['output_guardrail_reason']}")
+        if result["evaluation_feedback"]:
+            print(f"Last verification: {result['evaluation_feedback']}")
         return 0
     except Exception as exc:
         status = getattr(exc, "status_code", None)

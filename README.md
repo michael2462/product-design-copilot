@@ -75,6 +75,7 @@ Full detail, including the graph diagram and failure handling:
 | `GET /` | the chat UI |
 | `GET /health` | liveness probe, always `{"status":"ok"}` |
 | `GET /ready` | readiness: OpenAI key present, Qdrant reachable, collection populated (503 otherwise) |
+| `GET /email-status` | `{"available": bool}` — is the email service (n8n) up; the UI disables "Email this research" when it is not |
 | `POST /review` | runs the LangGraph workflow: triage → two-query retrieval from Qdrant → generation → verification, with one bounded retry |
 | `POST /visual-research` | fetches the cited source pages, extracts visual candidates, ranks them with one model call, optionally emails the result through n8n + Gmail, and returns structured JSON (`VISUAL_RESEARCH_ENGINE=n8n` runs the whole research in n8n instead) |
 
@@ -92,7 +93,7 @@ Full detail, including the graph diagram and failure handling:
 | Automation / external action | n8n + Gmail |
 | Frontend | HTML, CSS, vanilla JS (no framework, no build) |
 | Packaging | Docker + Docker Compose |
-| Tests | `unittest` — 77 offline tests in `tests/`, 19 legacy offline tests, live checks |
+| Tests | `unittest` — 90 offline tests in `tests/`, 19 legacy offline tests, live checks |
 | Evaluation | `eval/` — labelled datasets, retrieval metrics, LLM judge, before/after results |
 
 ---
@@ -101,7 +102,7 @@ Full detail, including the graph diagram and failure handling:
 
 ```
 app/
-  api.py                      Flask API: /, /health, /ready, /review, /visual-research
+  api.py                      Flask API: /, /health, /ready, /email-status, /review, /visual-research
   config.py                   every constant and environment variable
   security.py                 public-URL (SSRF) check, rate limiter
   observability.py            request IDs, JSON logs, token and cost accounting
@@ -115,7 +116,8 @@ app/
   research/
     fetch.py                  safe page and image fetching, caches
     extract.py                image candidates from HTML
-    service.py                shortlist, rank, email hand-off
+    service.py                shortlist, rank, email hand-off, email availability
+    result_cache.py           finished-research cache shared by all worker processes (files)
   templates/index.html        chat UI page
   static/                     styles.css, app.js
 knowledge-base/               82 UX knowledge units in 11 categories
@@ -183,6 +185,7 @@ committed.**
 | `VISUAL_RESEARCH_ALLOWED_HOSTS` | no | — | comma-separated allowlist of source sites (subdomains included) |
 | `N8N_VISUAL_RESEARCH_WEBHOOK_URL` | no | `http://localhost:5678/webhook/product-design-visual-research` | n8n production webhook (email, or the n8n engine) |
 | `N8N_VISUAL_RESEARCH_TIMEOUT_SECONDS` | no | `120` | timeout for n8n calls |
+| `RESEARCH_CACHE_DIR` | no | `<temp>/pdc-research-cache` | finished research, cached 1 h, shared by all worker processes |
 | `RATE_LIMIT_REVIEW_PER_MINUTE` | no | `20` | per client IP; `0` disables |
 | `RATE_LIMIT_VISUAL_RESEARCH_PER_MINUTE` | no | `10` | per client IP; `0` disables |
 | `HOST` / `PORT` | no | `127.0.0.1` / `5000` | development server bind; the container sets `0.0.0.0` |
@@ -245,8 +248,8 @@ Notes:
 ## n8n
 
 n8n is needed only to **email** the research (and for `VISUAL_RESEARCH_ENGINE=n8n`).
-Without it, reviews and visual references work; the email action reports
-"Email service unavailable".
+Without it, reviews and visual references work; the UI shows a disabled
+"Email unavailable" button (from `GET /email-status`).
 
 ```powershell
 npx n8n                              # UI at http://localhost:5678
@@ -263,7 +266,11 @@ Then, in the n8n UI:
 
 The workflow must stay **Active** — Flask always calls the production path.
 Re-import the JSON after pulling changes: the send-only branch (`Examples Supplied?`)
-that the Python engine relies on for email was added in the upgrade.
+that the Python engine relies on for email was added in the upgrade. The file carries a
+fixed `webhookId` on its webhook node; without it n8n shows the workflow as active but
+answers 404 "webhook is not registered". If the email reports "Gmail send failed", open
+the **Gmail account** credential in n8n and reconnect it (Google sign-ins expire).
+The command-line route (backup, import, publish) is in `docs/RUNBOOK.md`.
 
 ---
 
@@ -272,7 +279,7 @@ that the Python engine relies on for email was added in the upgrade.
 Offline (no OpenAI, no Qdrant, no n8n, no network):
 
 ```powershell
-python -m unittest discover -s tests -t .                                                       # 77 tests
+python -m unittest discover -s tests -t .                                                       # 90 tests
 python -m unittest scripts.test_api scripts.test_visual_research_api scripts.test_metadata_retrieval_rules   # 19 legacy tests
 node --check app/static/app.js
 ```
@@ -299,6 +306,7 @@ python eval/visual_eval.py --engines python
 
 | Document | What it is for |
 |---|---|
+| [docs/TECHNICAL_WALKTHROUGH.md](docs/TECHNICAL_WALKTHROUGH.md) | start here to understand the code: architecture, a request end to end, every graph node, RAG, visual research and n8n, design decisions, interview questions |
 | [docs/ENGINEERING_REPORT.md](docs/ENGINEERING_REPORT.md) | the backend upgrade: original weaknesses, decisions, before/after measurements, limitations |
 | [docs/CODE_GUIDE.md](docs/CODE_GUIDE.md) | what every folder and file does, the full code flow, what is AI and what is not, and RAG / LangGraph / n8n explained for this project |
 | [docs/RUNBOOK.md](docs/RUNBOOK.md) | step-by-step setup and run guide for Windows + PowerShell, with troubleshooting |
@@ -354,8 +362,9 @@ python -m scripts.export_specification_pdf      # docs/system_specification.pdf
 * **Visual extraction is best-effort** — it depends on how each source page is built,
   and some sites block image hotlinking (the UI then shows the link without a
   preview).
-* **n8n must be running and Active** to email the research; without it the review and
-  the visual references still work.
+* **n8n must be running and Active, with a connected Gmail credential,** to email the
+  research; without it the review and the visual references still work. The
+  availability check sees whether n8n is up, not whether its Gmail sign-in is still valid.
 * **No authentication** — this is a local demo, not a deployed multi-user service. The
   rate limiter counts per process, so under gunicorn the effective limit is per
   worker.

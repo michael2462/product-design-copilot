@@ -76,6 +76,12 @@ def visual_research_config():
             env_float("N8N_VISUAL_RESEARCH_TIMEOUT_SECONDS", DEFAULT_VISUAL_RESEARCH_TIMEOUT))
 
 
+def research_cache_dir():
+    """Directory for finished research results, shared by all worker processes."""
+    import tempfile
+    return env_str("RESEARCH_CACHE_DIR", str(Path(tempfile.gettempdir()) / "pdc-research-cache"))
+
+
 def rate_limit(name, default):
     """Requests per minute per client for one route; 0 disables the limit."""
     return env_int(f"RATE_LIMIT_{name}_PER_MINUTE", default)

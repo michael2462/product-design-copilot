@@ -46,6 +46,15 @@ class ReviewApiTests(unittest.TestCase):
                                      "sources", "generation_attempts", "metadata"})
         self.assertTrue({"detected_platform", "detected_category", "filters_applied",
                          "fallback_used"} <= set(body["metadata"]))
+        # Deprecated: the metadata filter is gone; the keys stay with constant values.
+        self.assertEqual((body["metadata"]["filters_applied"], body["metadata"]["fallback_used"]),
+                         ([], False))
+
+    def test_email_status_reports_the_email_service(self):
+        for available in (True, False):
+            with patch("app.research.service.email_service_available", return_value=available):
+                response = self.client.get("/email-status")
+            self.assertEqual((response.status_code, response.json), (200, {"available": available}))
 
     def test_query_length_limit(self):
         response = self.client.post("/review", json={"query": "x" * (MAX_QUERY_CHARS + 1)})

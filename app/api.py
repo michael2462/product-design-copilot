@@ -7,6 +7,7 @@ In Docker:     gunicorn (see Dockerfile)
     GET  /health            liveness probe: the process is up (UI status chip, Docker)
     GET  /ready             readiness probe: Qdrant collection reachable and populated,
                             OpenAI key configured
+    GET  /email-status      {"available": bool}: is the email service (n8n) up
     POST /review            {"query": str}                       -> LangGraph UX review
     POST /visual-research   {"issue", "principle", "source_urls" [, "email"]}
                                                                  -> visual references
@@ -102,8 +103,11 @@ def review_response(state):
                                 Each carries label, title, category, evidence_level,
                                 source, source_url, and (added) id + cited
         generation_attempts     how many times the answer was generated
-        metadata                detected platform/category, filters, fallback flag,
-                                and (added) validated + retrieval_queries
+        metadata                detected platform/category, validated, retrieval_queries.
+                                filters_applied ([]) and fallback_used (false) are
+                                deprecated constants: the metadata filter they
+                                described was removed. They stay so existing clients
+                                that read them do not break.
     """
     from app.graph.product_design_graph import cited_labels
 
@@ -113,11 +117,8 @@ def review_response(state):
         "metadata": {
             "detected_platform": state.get("detected_platform"),
             "detected_category": state.get("detected_category"),
-            "filters_applied": [
-                {"field": field, "match": match}
-                for field, match in (state.get("retrieval_filters_applied") or {}).items()
-            ],
-            "fallback_used": state.get("retrieval_fallback_used", False),
+            "filters_applied": [],      # deprecated, always empty (see docstring)
+            "fallback_used": False,     # deprecated, always false (see docstring)
             "validated": bool(state.get("validated", False)),
             "retrieval_queries": list(state.get("retrieval_queries") or []),
         },
@@ -322,6 +323,17 @@ def create_app(review_runner=None, research_runner=None):
             checks["qdrant"] = False
         ok = checks["openai_key"] and checks["qdrant"]
         return jsonify(status="ready" if ok else "not_ready", checks=checks), 200 if ok else 503
+
+    @app.get("/email-status")
+    def email_status():
+        """Can "Email this research" work right now? Lets the UI say so before a click.
+
+        Email is sent by the n8n workflow, which runs outside this app; this asks n8n's
+        health endpoint (result cached 30 s). It never affects /ready: the app works
+        without email.
+        """
+        from app.research.service import email_service_available
+        return jsonify(available=email_service_available())
 
     @app.post("/review")
     def review():

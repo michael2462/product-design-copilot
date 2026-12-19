@@ -102,8 +102,8 @@ and schemas, retrieval), `app/graph/` (the workflow), `app/research/` (visual re
 | **Metadata filter and bonuses removed** | W5: complexity without measured benefit | No explicit category steering; no loss measured |
 | **Not adopted:** BM25, dense + BM25 hybrid, metadata-enriched embeddings, a reranker model, more agents | Each was measured and did not help (section 5.2), or solves a problem this system does not have | — |
 | **Visual research in Python by default**, n8n kept for email and as an option | W6, W7 | Less no-code editability of the research; two implementations exist (the n8n one unchanged) |
-| **Result cache + n8n send-only branch** | W7: email re-ran research | Results live 1 h per worker process |
-| **SSRF check**, body limit, per-IP rate limit | W6 | The limiter is per process; see limitations |
+| **Result cache + n8n send-only branch** | W7: email re-ran research | Results live 1 h in a directory shared by both worker processes (one JSON file per result) |
+| **SSRF check**, body limit, per-IP rate limit | W6 | The limiter is per process (a ceiling of 2 × the limit); see limitations |
 | **gunicorn, shared clients and compiled graph, `/ready`, request IDs, JSON request log with tokens, cost and node times** | W8 | — |
 | **`app/rag`, `app/config.py`; old scripts kept as thin wrappers** exporting their old names | W9 | More modules; nothing that imported the old names broke |
 | **Evaluation harness** with labelled data and a held-out set | W10 | Small sets; see caveats |
@@ -197,46 +197,69 @@ the user.
 | Configuration | `app/config.py`, `.env.example` (all settings documented) |
 | Model calls, prompts, retrieval | `app/rag/llm.py`, `app/rag/prompts.py`, `app/rag/retrieval.py` |
 | Review workflow | `app/graph/product_design_graph.py` (rewritten), `app/graph/retrieval_metadata.py` (trimmed) |
-| Visual research | `app/research/fetch.py`, `extract.py`, `service.py` |
+| Visual research | `app/research/fetch.py`, `extract.py`, `service.py`, `result_cache.py` |
 | Security, operations | `app/security.py`, `app/observability.py`, `app/api.py` |
-| n8n | `n8n/product-design-visual-research.json`: `Examples Supplied?` + `Use Supplied Examples` (send-only branch), 16 → 18 nodes |
-| UI | `app/static/app.js`: cited sources first, research input from cited sources, "Answer validated" and "Searched for" in the details drawer |
+| n8n | `n8n/product-design-visual-research.json`: `Examples Supplied?` + `Use Supplied Examples` (send-only branch), 16 → 18 nodes; a fixed `webhookId` so a re-import registers the webhook |
+| UI | `app/static/app.js`: cited sources first, research input from cited sources, "Answer validated" and "Searched for" in the details drawer, obsolete "Filters applied" / "Fallback used" rows removed, "Email unavailable" when n8n is down |
 | Deployment | `Dockerfile` (gunicorn), `requirements.txt` (+ gunicorn, `openai>=1.40`), `constraints.txt`, `.dockerignore`, `.gitignore` |
-| Tests | `tests/` — 77 offline tests with fake clients; legacy suites kept (19) |
+| Tests | `tests/` — 90 offline tests with fake clients; legacy suites kept (19) |
 | Evaluation | `eval/` — harness, 5 datasets, results |
 | Documentation | README, ARCHITECTURE, CODE_GUIDE, PROJECT_MAP, RUNBOOK, DEMO_GUIDE, GUARDRAILS, METADATA_RETRIEVAL, system specification v2.0 (+ PDF), both diagrams, this report |
 
 **API compatibility.** `/health` is unchanged. Every `/review` key of the original is present with
 the same type; `sources[].id`, `sources[].cited`, `metadata.validated` and
 `metadata.retrieval_queries` were added. `/visual-research` keeps its request and response
-contract with either engine. New responses: `413`, `429`, and `GET /ready`. Behaviour changes, all
-intended: wrapped jailbreaks are now rejected; `metadata.filters_applied` is always empty and
-`fallback_used` always false, because the filter is gone.
+contract with either engine. New: `413`, `429`, `GET /ready` and `GET /email-status`. Behaviour
+changes, all intended: wrapped jailbreaks are now rejected; `metadata.filters_applied` (always
+`[]`) and `metadata.fallback_used` (always `false`) are deprecated constants, because the
+filter they described is gone; they stay so existing clients do not break.
 
-**Verification.** 77/77 new and 19/19 legacy offline tests; `node --check` on the UI script;
-live checks — `test_api_live` 5/5, `test_metadata_retrieval` 4/4, `test_visual_research_live` 4/4
-(no email sent); the Docker image built, served `/health`, `/ready` and a real review under
-gunicorn; the UI script was run against the live server for completed, clarification and
-rejected turns.
+**Verification.** See section 6.1 for the final run.
+
+### 6.1 Stabilization and final verification (2026-12-19)
+
+Three issues found in the first end-to-end run were fixed, plus one found in the second:
+
+| Issue | Fix |
+| --- | --- |
+| The email request could land on the other gunicorn worker, whose in-memory cache was empty, so the research ran again (new cost, possibly different examples) | `app/research/result_cache.py`: one JSON file per result in a directory every worker reads, atomic writes, any error is a cache miss. No new service. |
+| The user learned that email was down only after clicking Send | `GET /email-status` asks n8n's `/healthz` (cached 30 s); the UI shows a disabled "Email unavailable" button |
+| The details drawer showed "Filters applied" and "Fallback used", which can no longer change | Rows removed from the UI; seven state fields that only fed them removed from the graph; the API keys stay as deprecated constants |
+| After re-importing the workflow file, n8n showed it Active but answered 404 "webhook not registered" (the file, on `master` too, had no `webhookId`) | Fixed `webhookId` in the file, and a test that checks it |
+
+Final checks, all on the rebuilt container:
+
+* 90/90 offline tests on the host (in the image 87 pass and the 3 workflow-file checks skip,
+  as `n8n/` is not copied into it); 19/19 legacy tests; `node --check`.
+* Real browser (headless Chrome driving the live UI): completed review (5 sources, 4 examples,
+  4 images loaded, validated on the first attempt), clarification, rejection, client-side
+  email validation (no request sent), no console errors, obsolete drawer rows gone.
+* Shared cache: one research request, then 8 concurrent repeats: all 8 served from the cache
+  in 4–14 ms with no model call.
+* Email availability: n8n up → button enabled; n8n stopped → `{"available": false}` and a
+  disabled "Email unavailable" button, research unaffected.
+* Real email to the project owner's address: the request reached n8n, took the send-only
+  branch with the 4 examples the user saw, and stopped at Gmail: *The credential "Gmail
+  account" needs to be reconnected.* No email was sent; the UI reported "Gmail send failed".
+  Reconnecting the Gmail credential in n8n is a manual step (section 8).
 
 ---
 
 ## 7. Remaining limitations
 
-1. **Not yet deployed locally.** The running `pdc-api` container still has the original image,
-   and the live n8n instance still has the original workflow. Both need the manual steps in
-   section 8.
-2. **Email not verified end to end.** No real email was sent during the upgrade; the send-only
-   branch was tested in isolation and the email reasons through the API.
+1. **Gmail credential in n8n has expired.** Every step up to the Gmail node is verified live;
+   the email itself will send once the credential is reconnected (section 8). The availability
+   check sees whether n8n is up, not whether its Gmail sign-in is still valid.
+2. **One delivered email still to confirm** after that reconnect.
 3. **n8n engine credential.** `VISUAL_RESEARCH_ENGINE=n8n` will keep returning `ranking_error`
    until the OpenAI credential inside n8n is renewed. With the n8n engine, n8n follows redirects
    itself without the per-hop address check.
 4. **DNS rebinding.** The Python fetcher checks each URL's resolved addresses before connecting,
    but the HTTP client resolves again when it connects; a host that changes its DNS answer in
    between is not caught. The host allowlist (`VISUAL_RESEARCH_ALLOWED_HOSTS`) closes this.
-5. **Per-process state.** The rate limiter and the caches live in each gunicorn worker (2): the
-   effective limit is per worker, and the email step reuses a cached result only in the worker
-   that produced it (otherwise it researches again, as before).
+5. **Per-process rate limiter.** The limiter lives in each gunicorn worker (2), so the effective
+   ceiling is twice the configured limit. The research result cache is shared; the page and
+   image caches are per worker, which only costs an occasional repeated fetch.
 6. **Evaluation size and ceiling.** 66/42/12/12 items; one or two items is noise. The answer
    judge cannot separate good from very good.
 7. **Rejections and clarifications cost slightly more** (≈ $0.0001 each) because the merged
@@ -249,9 +272,8 @@ rejected turns.
 
 **Manual, to finish this upgrade:**
 
-1. `docker compose up -d --build api` to run the new image.
-2. Re-import `n8n/product-design-visual-research.json` into n8n (it adds the send-only branch)
-   and keep it Active; then send one real email from the UI to confirm the whole path.
+1. Done: the container runs the new image; the workflow was backed up, re-imported and published.
+2. In n8n: Credentials → **Gmail account** → reconnect; then send one email from the UI.
 3. Only if the n8n engine will be used: renew the OpenAI credential in n8n.
 4. Consider `saveDataSuccessExecution: none` for the workflow; with the Python engine its runs
    are small, but the n8n engine stores ~1 MB of HTML per run.
@@ -263,6 +285,6 @@ rejected turns.
 2. Stream the generated answer to the UI: the review is the longest step (≈ 5 s of the 7–9 s).
 3. Pin the fetch connection to the address that passed the check (a custom transport), closing
    the DNS-rebinding gap without an allowlist.
-4. If the service ever runs as several instances: move the rate limiter and result cache to a
-   shared store.
+4. If the service ever runs on several hosts: move the rate limiter and result cache to a
+   shared store (the file cache is shared by the processes of one host only).
 5. Conversation memory, so the answer to a clarifying question continues the same request.

@@ -1,11 +1,15 @@
 """Visual research engine: extraction, deduplication, shortlist, ranking, caching, email."""
 
+import os
+import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 import httpx
 
 from app.research import service
+from app.research.result_cache import FileCache
 from app.research.extract import extract_candidates, image_key
 from app.research.fetch import PAGE_CACHE, Page
 from tests.fakes import FakeOpenAI
@@ -123,9 +127,16 @@ def page(url):
     return Page(url, url, True, 200, html=PAGE)
 
 
+def temp_cache(test):
+    """A FileCache in a fresh temporary directory, removed after the test."""
+    directory = tempfile.TemporaryDirectory()
+    test.addCleanup(directory.cleanup)
+    return FileCache(directory.name, ttl=3600)
+
+
 class ServiceTests(unittest.TestCase):
     def setUp(self):
-        service.RESULT_CACHE.clear()
+        patch.object(service, "RESULT_CACHE", temp_cache(self)).start()
         PAGE_CACHE.clear()
         self.fetch = patch("app.research.service.fetch_pages",
                            side_effect=lambda urls: [page(u) for u in urls]).start()
@@ -197,6 +208,89 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(result["error"])
         ok, status = service.run_visual_research(PAYLOAD, FakeOpenAI(visual_selection=SELECTION))
         self.assertEqual((status, ok["status"]), (200, "completed"))
+
+    def test_email_on_another_worker_reuses_the_research(self):
+        """Two worker processes = two FileCache objects on the same directory."""
+        worker_a = service.RESULT_CACHE
+        worker_b = FileCache(worker_a.directory, ttl=3600)
+        client = FakeOpenAI(visual_selection=SELECTION)
+        first, _ = service.run_visual_research(PAYLOAD, client)
+        with patch.object(service, "RESULT_CACHE", worker_b), \
+                patch("app.research.service.httpx.post",
+                      return_value=httpx.Response(200, json={"email_sent": True})) as post:
+            second, _ = service.run_visual_research({**PAYLOAD, "email": "a@b.co"}, client)
+        self.assertEqual(client.names(), ["visual_selection"])   # ranked once, on worker A
+        self.assertEqual(post.call_args.kwargs["json"]["examples"], first["examples"])
+        self.assertTrue(second["email_sent"])
+
+
+KEY = "a" * 64
+
+
+class FileCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.cache = temp_cache(self)
+
+    def test_round_trip_and_sharing(self):
+        self.cache.put(KEY, {"examples": [1, 2]})
+        other = FileCache(self.cache.directory, ttl=3600)
+        self.assertEqual(other.get(KEY), {"examples": [1, 2]})
+
+    def test_expired_entry_is_a_miss_and_removed(self):
+        self.cache.put(KEY, {"x": 1})
+        path = self.cache.directory / f"{KEY}.json"
+        old = time.time() - 7200
+        os.utime(path, (old, old))
+        self.assertIsNone(self.cache.get(KEY))
+        self.assertFalse(path.exists())
+
+    def test_corrupt_or_missing_entry_is_a_miss(self):
+        self.assertIsNone(self.cache.get(KEY))
+        self.cache.directory.mkdir(parents=True, exist_ok=True)
+        (self.cache.directory / f"{KEY}.json").write_text("{not json", encoding="utf-8")
+        self.assertIsNone(self.cache.get(KEY))
+
+    def test_keys_must_be_hashes_never_paths(self):
+        with self.assertRaises(ValueError):
+            self.cache.get("../../etc/passwd")
+
+    def test_unwritable_directory_never_raises(self):
+        blocker = self.cache.directory / "file-not-dir"
+        self.cache.directory.mkdir(parents=True, exist_ok=True)
+        blocker.write_text("x", encoding="utf-8")
+        FileCache(blocker, ttl=3600).put(KEY, {"x": 1})     # mkdir fails: silently skipped
+
+    def test_oldest_entries_are_pruned(self):
+        cache = FileCache(self.cache.directory, ttl=3600, max_items=2)
+        for i, key in enumerate(("1" * 64, "2" * 64, "3" * 64)):
+            cache.put(key, {"i": i})
+            path = cache.directory / f"{key}.json"
+            os.utime(path, (time.time() - 100 + i, time.time() - 100 + i))
+            cache._prune()
+        self.assertEqual(sorted(p.stem[0] for p in cache.directory.glob("*.json")), ["2", "3"])
+        self.assertEqual(list(cache.directory.glob("*.tmp")), [])
+
+
+class EmailStatusTests(unittest.TestCase):
+    def setUp(self):
+        service._email_check.update(at=float("-inf"), available=False)
+        self.addCleanup(service._email_check.update, at=float("-inf"), available=False)
+
+    def test_asks_n8n_health_endpoint_and_caches_the_answer(self):
+        with patch.dict(os.environ, {"N8N_VISUAL_RESEARCH_WEBHOOK_URL":
+                                     "http://n8n.example:5678/webhook/product-design-visual-research"}), \
+                patch("app.research.service.httpx.get", return_value=httpx.Response(200)) as get:
+            self.assertTrue(service.email_service_available())
+            self.assertTrue(service.email_service_available())
+        get.assert_called_once()
+        self.assertEqual(get.call_args.args[0], "http://n8n.example:5678/healthz")
+
+    def test_unreachable_or_unhealthy_means_unavailable(self):
+        with patch("app.research.service.httpx.get", side_effect=httpx.ConnectError("refused")):
+            self.assertFalse(service.email_service_available())
+        service._email_check.update(at=float("-inf"))
+        with patch("app.research.service.httpx.get", return_value=httpx.Response(503)):
+            self.assertFalse(service.email_service_available())
 
 
 if __name__ == "__main__":

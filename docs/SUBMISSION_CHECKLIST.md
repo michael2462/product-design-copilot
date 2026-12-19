@@ -14,7 +14,7 @@ The backend was reworked after the record below (see `docs/ENGINEERING_REPORT.md
 What was re-verified against the new code, and what still needs a manual step:
 
 - [x] New offline suite — `python -m unittest discover -s tests -t .`
-  *(77/77 on the host; 75/75 inside the rebuilt image, which predates the last two tests)*
+  *(90/90 on the host; in the rebuilt image 87 pass and the 3 workflow-file checks skip, because `n8n/` is not copied into it)*
 - [x] Legacy offline suites — `python -m unittest scripts.test_api scripts.test_visual_research_api scripts.test_metadata_retrieval_rules`
   *(19/19. Was 20: three rule tests covered the removed category filter and ranking
   bonuses and were replaced by two tests of the rank fusion that replaced them)*
@@ -31,14 +31,22 @@ What was re-verified against the new code, and what still needs a manual step:
 - [x] SSRF and limits over real HTTP — metadata IP, localhost, hex-encoded loopback and
   `file://` → 400; 70 KB body → 413; hostile `X-Request-ID` replaced
 - [x] Diagrams regenerated — `docs/diagram_architecture.png`, `docs/langgraph_visualization.png` (7 nodes)
-- [ ] **Rebuild the running container** — `docker compose up -d --build api` (`pdc-api` still runs the old image)
-- [ ] **Re-import the n8n workflow** — `n8n/product-design-visual-research.json` adds the
-  `Examples Supplied?` send-only branch the email path now uses; keep it Active
-- [ ] **One real email send** through the new path — not re-verified; no email was sent during the upgrade
+- [x] **Rebuild the running container** — `docker compose up -d --build api` *(`/ready` 200, 82 units)*
+- [x] **Re-import the n8n workflow** — backed up the live workflow first
+  (`~/.n8n/backups/product-design-visual-research.before-backend-upgrade.2026-12-19.json`),
+  then imported, published and restarted per `RUNBOOK.md` section I. The file was missing the
+  webhook's `webhookId` (n8n then answered "webhook not registered"); fixed and tested.
+- [x] Real browser end-to-end on the container — completed review (5 sources, 4 examples,
+  4 images), clarification, rejection, client-side email validation, no console errors, no
+  obsolete drawer rows; with n8n stopped the button reads "Email unavailable" and is disabled
+- [x] Shared research cache — 8 concurrent repeats served from the file cache in 4–14 ms, 0 model calls
+- [ ] **One real email send** — the request reached n8n's send-only branch and stopped at
+  Gmail: *The credential "Gmail account" needs to be reconnected.* No email was sent.
+  Reconnect it in n8n (Credentials → Gmail account), then send one email from the UI
 - [ ] Optional, only for `VISUAL_RESEARCH_ENGINE=n8n`: renew the OpenAI credential inside n8n
   *(the live workflow's ranking failed with "Authorization failed" while the `.env` key worked)*
-- [ ] Regenerate `docs/system_specification.pdf` after reviewing `system_specification.md`
-- [ ] Commit the upgrade
+- [x] Regenerate `docs/system_specification.pdf` after reviewing `system_specification.md`
+- [x] Commit the upgrade *(branch `backend-upgrade`, not merged)*
 
 ---
 

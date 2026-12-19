@@ -206,6 +206,33 @@ First time only:
 The workflow **must be Active**. An inactive workflow only answers the test URL, not
 the production webhook that Flask calls.
 
+**Updating an existing workflow from the command line** (what was used for the
+upgrade; keeps the same workflow and its credential links). Stop n8n first, then:
+
+```powershell
+cd ~
+# 1. back up what is there now
+n8n export:workflow --id=<workflow id> --output="$HOME\.n8n\backups\visual-research.backup.json"
+# 2. import the new version over it: give the file the same "id" as the live workflow
+#    and the live credential ids (both are in the backup), then
+n8n import:workflow --input=<that file>
+# 3. import deactivates the workflow; publish it again, then start n8n
+n8n publish:workflow --id=<workflow id>
+npx n8n
+```
+
+`n8n list:workflow` shows the id. To roll back, import the backup file the same way.
+
+Check that the webhook is registered **without sending anything**: post a body with no
+`issue`; the workflow answers 400 `validation_error` before any research or email.
+
+```powershell
+curl.exe -s -X POST -H "Content-Type: application/json" -d '{\"principle\":\"x\",\"source_urls\":[\"https://www.nngroup.com/\"]}' http://localhost:5678/webhook/product-design-visual-research
+```
+
+The UI asks `GET /email-status` (n8n's `/healthz`, cached 30 s) and shows a disabled
+**Email unavailable** button when n8n is down.
+
 ---
 
 ## J. Start Flask
@@ -283,7 +310,7 @@ Or just use the UI: ask a question and the visual research runs automatically.
 Offline — no API key, no Qdrant, no n8n, no network:
 
 ```powershell
-python -m unittest discover -s tests -t .                       # 77 tests
+python -m unittest discover -s tests -t .                       # 90 tests
 python -m unittest scripts.test_api scripts.test_visual_research_api scripts.test_metadata_retrieval_rules   # 19 legacy tests
 node --check app/static/app.js
 ```
@@ -382,7 +409,12 @@ n8n is not reachable or too slow. Is `npx n8n` running on 5678? Is the workflow
 **The email never arrives**
 Look at `email_reason` in the response first:
 * `Email service unavailable` — n8n is not running, not Active, or failed; check its
-  executions list.
+  executions list. If the n8n log says `webhook "POST product-design-visual-research"
+  is not registered` while the workflow shows Active, the imported file had no
+  `webhookId` on its webhook node: use the current repo file (it has one).
+* `Gmail send failed` — the workflow ran but Gmail refused. Open the execution in
+  n8n; `The credential "Gmail account" needs to be reconnected` means the Google
+  sign-in expired: Credentials → Gmail account → reconnect, then send again.
 * `Invalid email address` — the address was rejected before anything was sent.
 * `Sent` but nothing arrived — check the `Send Research Email` node's Gmail
   credential in n8n (OAuth2 tokens do expire) and the spam folder.
