@@ -1,0 +1,14 @@
+# Allow-list: upload only what the Docker image needs. Everything else stays local,
+# above all .env (secrets live in Vercel's encrypted environment variables).
+/*
+!/app
+!/scripts
+!/tests
+!/knowledge-base
+!/Dockerfile
+!/.dockerignore
+!/requirements.txt
+!/constraints.txt
+!/vercel.json
+**/__pycache__
+*.pyc
