@@ -10,8 +10,8 @@ from app.graph.product_design_graph import (MAX_ATTEMPTS, build_graph, citation_
                                             initial_state)
 from app.rag.prompts import DEFAULT_CLARIFICATION, SCOPE_MESSAGE, VALIDATION_WARNING
 from app.graph.review_format import normalize_review, render_text
-from tests.fakes import (GOOD_REVIEW, FakeOpenAI, FakeQdrant, point, review_doc, triage,
-                         unit_point, verdict)
+from tests.fakes import (GOOD_REVIEW, FakeOpenAI, FakeQdrant, point, review_doc, scored_review,
+                         triage, unit_point, verdict)
 
 UNITS = [unit_point(f"05-0{i}", 0.6 - i * 0.01) for i in range(1, 6)]
 REWRITE_UNITS = [unit_point("03-01", 0.55)] + UNITS[:4]
@@ -228,7 +228,7 @@ class StructuredReviewTests(unittest.TestCase):
 
 class ScreenshotTests(unittest.TestCase):
     def test_every_call_sees_the_screenshot_and_observed_basis_is_allowed(self):
-        client = FakeOpenAI(triage=triage(), ux_review=GOOD_REVIEW, verification=verdict())
+        client = FakeOpenAI(triage=triage(), ux_review=scored_review(), verification=verdict())
         state = build_graph(client, FakeQdrant([UNITS, REWRITE_UNITS])).invoke(
             initial_state("", IMAGE))
         self.assertTrue(state["validated"])

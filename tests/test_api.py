@@ -42,8 +42,8 @@ class ReviewApiTests(unittest.TestCase):
 
     def test_original_keys_are_unchanged(self):
         body = self.client.post("/review", json={"query": "signup"}).json
-        # "review" (the structured review) is the only addition.
-        self.assertEqual(set(body), {"status", "answer", "review", "message",
+        # Additions only: "review" (the structured review) and "score" (UX Score).
+        self.assertEqual(set(body), {"status", "answer", "review", "score", "message",
                                      "clarification_question", "sources",
                                      "generation_attempts", "metadata"})
         self.assertTrue({"detected_platform", "detected_category", "filters_applied",

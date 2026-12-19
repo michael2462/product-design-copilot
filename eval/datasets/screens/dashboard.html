@@ -1,0 +1,21 @@
+<!doctype html><html><head><style>
+body{font-family:Arial;margin:0;display:flex;background:#f6f7f9;color:#222;height:100vh}
+nav{width:180px;background:#1e2430;color:#cfd5e1;padding:16px;font-size:14px}
+nav b{display:block;color:#fff;margin-bottom:18px}nav a{display:block;color:#cfd5e1;padding:8px;border-radius:5px;text-decoration:none}
+nav a.on{background:#33405a;color:#fff}
+main{flex:1;padding:20px}.crumb{font-size:12px;color:#666}h1{font-size:20px;margin:4px 0 16px}
+.kpis{display:flex;gap:10px}.k{flex:1;background:#fff;padding:12px;border-radius:6px;font-size:11px;color:#888}
+.k b{display:block;font-size:22px;color:#222}.k .r{color:#e33}.k .g{color:#3a3}
+.panel{background:#fff;margin-top:12px;padding:12px;border-radius:6px;font-size:12px}
+.bars{display:flex;align-items:flex-end;gap:6px;height:120px}.bars i{flex:1;display:block}
+.c1{background:#e66}.c2{background:#6c6}.c3{background:#e66}.c4{background:#6c6}.c5{background:#fd6}.c6{background:#6ae}
+table{width:100%;border-collapse:collapse;font-size:11px}td,th{padding:6px;border-bottom:1px solid #eee;text-align:left}
+.btns button{font-size:11px;margin-right:4px;padding:6px 10px;border:1px solid #ccc;background:#fff}
+</style></head><body>
+<nav><b>Acme Analytics</b><a class="on">Overview</a><a>Revenue</a><a>Customers</a><a>Reports</a><a>Settings</a></nav>
+<main><div class="crumb">Home / Overview</div><h1>Overview</h1>
+<div class="btns"><button>Export</button><button>Share</button><button>Filter</button><button>Edit</button><button>Delete</button><button>Refresh</button></div>
+<div class="kpis"><div class="k">Revenue<b>$48.2k</b><span class="g">+4%</span></div><div class="k">Churn<b>3.1%</b><span class="r">+0.4</span></div><div class="k">Active users<b>12,904</b></div><div class="k">NPS<b>41</b></div></div>
+<div class="panel">Revenue by region (colour = region)<div class="bars"><i class="c1" style="height:80%"></i><i class="c2" style="height:55%"></i><i class="c3" style="height:70%"></i><i class="c4" style="height:40%"></i><i class="c5" style="height:90%"></i><i class="c6" style="height:30%"></i></div></div>
+<div class="panel"><table><tr><th>Customer</th><th>Plan</th><th>MRR</th><th>Status</th></tr><tr><td>Northwind</td><td>Pro</td><td>$1,200</td><td style="color:#e33">●</td></tr><tr><td>Globex</td><td>Team</td><td>$640</td><td style="color:#3a3">●</td></tr><tr><td>Initech</td><td>Pro</td><td>$1,050</td><td style="color:#e33">●</td></tr></table></div>
+</main></body></html>

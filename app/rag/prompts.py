@@ -92,12 +92,20 @@ Fill the JSON:
 Say each thing once. Every recommendation appears in exactly one point: merge points that lead to the same change, and never restate a point in different words elsewhere. Be specific and actionable, never generic ("improve usability" is not a recommendation). Plain language and short sentences. No citation labels, markdown, lists or headings inside text fields."""
 
 
-def review_schema(labels, *, screenshot):
+def review_schema(labels, *, screenshot, followup=False, scoring=False):
     """Strict schema for one review. labels: the citation labels retrieved for this
     request, so the model cannot cite a unit that does not exist. Without a screenshot
     "observed" is not an allowed basis, so text-only reviews cannot claim to have seen
-    the product."""
+    the product.
+
+    followup: an answer inside a conversation: 1-3 points, and the "context" basis for
+    what the earlier review or screen description established.
+    scoring: the first review of a screenshot: adds screen_description, the UX Score
+    assessment and a dimension tag per point (app/graph/score.py)."""
+    from app.graph import score as ux_score
     bases = ["observed", "reported", "assumed"] if screenshot else ["reported", "assumed"]
+    if followup:
+        bases.insert(-1, "context")
     citations = {"type": "array", "items": {"type": "string", "enum": list(labels)}}
     point = {
         "type": "object", "additionalProperties": False,
@@ -111,20 +119,73 @@ def review_schema(labels, *, screenshot):
             "citations": citations,
         },
     }
-    return {
+    if scoring:
+        point["required"] = point["required"] + ["dimension"]
+        point["properties"]["dimension"] = {"type": "string",
+                                            "enum": ux_score.DIMENSION_IDS + ["other"]}
+    schema = {
         "type": "object", "additionalProperties": False,
         "required": ["summary", "based_on", "sections"],
         "properties": {
             "summary": {"type": "string"},
             "based_on": {"type": "string"},
-            "sections": {"type": "array", "minItems": 1, "maxItems": 5, "items": {
+            "sections": {"type": "array", "minItems": 1, "maxItems": 2 if followup else 5, "items": {
                 "type": "object", "additionalProperties": False,
                 "required": ["title", "points"],
                 "properties": {"title": {"type": "string"},
-                               "points": {"type": "array", "minItems": 1, "maxItems": 4,
+                               "points": {"type": "array", "minItems": 1,
+                                          "maxItems": 3 if followup else 4,
                                           "items": point}}}},
         },
     }
+    if scoring:
+        schema["required"] = ["summary", "based_on", "screen_description", "sections", "assessment"]
+        schema["properties"] = {"summary": schema["properties"]["summary"],
+                                "based_on": schema["properties"]["based_on"],
+                                "screen_description": {"type": "string"},
+                                "sections": schema["properties"]["sections"],
+                                "assessment": ux_score.assessment_schema()}
+    return schema
+
+
+# ---- Additions for conversations and screenshot scoring --------------------- #
+# Appended to the prompts above only when they apply, so a single-turn text review
+# sends byte-for-byte the prompts that docs/ENGINEERING_REPORT.md evaluated.
+
+TRIAGE_FOLLOWUP = """
+
+conversation: this message is a follow-up inside an ongoing review. The conversation field holds the earlier review (and, for a screenshot review, a description of the screen; the screenshot itself is no longer available unless one is attached again). Resolve references such as "point 2", "that button" or "on mobile" against it. A question about the earlier review, its points or its score is in scope and concrete: state it as the problem. Ask for clarification only when even the conversation does not tell what the user means. Write search_query for the subject of this follow-up, in UX terminology."""
+
+REVIEW_FOLLOWUP = """
+
+This is a follow-up question in an ongoing review. The conversation field holds the earlier review, recent questions and answers and, for a screenshot review, a description of the screen. The screenshot itself is not attached unless screenshot_attached is true.
+- summary: answer the question directly in 2 to 4 sentences. Do not repeat the earlier review.
+- based_on: one sentence on what this answer rests on (for example "the earlier review and the screen description").
+- sections: 1 to 3 points that add something new: a concrete change, a deeper explanation or an alternative. Never restate an earlier point unchanged.
+- basis "context": the point rests on what the earlier review or the screen description established. Do not use "observed" unless a screenshot is attached to this message."""
+
+SCREEN_DESCRIPTION = """
+
+screen_description: 2 or 3 neutral sentences describing what the screenshot shows (kind of screen, main regions, key components and their visible states), so later follow-up questions can be answered after the image is discarded. Describe structure, not content: never copy names, email addresses, numbers, messages or other personal or business data visible in the image."""
+
+VERIFY_FOLLOWUP = """
+
+This answer is a follow-up inside a conversation (conversation field: the earlier review, recent turns and, for screenshot reviews, a description of the screen). Points marked "from the earlier review" must be consistent with that conversation; they need no screenshot. Judge answers_question against the follow-up question in the context of the conversation."""
+
+VERIFY_SCORE = """
+
+The answer ends with a UX Score: an AI heuristic rating per dimension with the visible factors behind it. Every factor must describe something actually visible in the screenshot; quote any factor that is not as an unsupported claim. A factor needs no citation."""
+
+
+def review_system(*, followup=False, scoring=False):
+    """The generation system prompt for one request (see the additions above)."""
+    from app.graph import score as ux_score
+    text = REVIEW_PROMPT
+    if followup:
+        text += REVIEW_FOLLOWUP
+    if scoring:
+        text += SCREEN_DESCRIPTION + ux_score.rubric_prompt()
+    return text
 
 
 # Kept for scripts that import the old name; the graph uses REVIEW_PROMPT.

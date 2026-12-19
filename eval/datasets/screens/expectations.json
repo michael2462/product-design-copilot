@@ -1,0 +1,6 @@
+{
+  "weak_signup":   {"overall_max": 3.0, "not_assessed": ["navigation"]},
+  "clear_signup":  {"overall_min": 3.5},
+  "dashboard":     {"overall_min": 2.0, "overall_max": 4.0},
+  "delete_dialog": {"overall_max": 3.5, "not_assessed": ["navigation"]}
+}

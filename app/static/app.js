@@ -1,12 +1,19 @@
 /* Product Design Copilot - conversation UI.
 
-   One assistant turn per question: the review and the visual references are fetched back
-   to back and rendered into the same message. Consumes the API exactly as it already
-   exists (GET /health, POST /review, POST /visual-research). No build step, no framework.
+   Screenshot first: the empty state is an upload surface (drop, paste or choose a file,
+   plus an optional "what do you want to improve"); a text question is the secondary path.
+
+   Guests: every question is an independent review (POST /review, then
+   POST /visual-research), nothing is stored, and the daily allowance is small.
+   Signed in (Google): reviews are saved conversations with follow-up questions
+   (POST /conversations, POST /conversations/<id>/messages); the server keeps the
+   history and runs the visual research for stored answers. No build step, no framework.
 
    A question may carry one screenshot (attach, drag and drop, or paste). The browser
    downsizes and re-encodes it before upload, which keeps uploads small and strips
-   EXIF/location metadata; the image lives only in this page and the one request.
+   EXIF/location metadata; the image lives only in this page and the one request. It is
+   never saved: a saved conversation shows a placeholder where the image was, and
+   follow-ups rely on the written review and a short description of the screen.
 
    Nothing about the transport, the graph or the research workflow is surfaced to the
    reader - the user experiences a single assistant. */
@@ -28,10 +35,15 @@
   var MAX_PIXELS = 1536 * 32 * 32;
   /* Short variants on phones, where the attach button leaves less room. */
   var NARROW = window.matchMedia("(max-width: 520px)");
+  /* Reads the page state at call time (conversationId is set further down). */
   function placeholderFor(hasImage) {
     if (hasImage) {
       return NARROW.matches ? "Add context (optional)..."
                             : "Add context (optional), or send to review the screenshot...";
+    }
+    if (conversationId) {
+      return NARROW.matches ? "Ask a follow-up..."
+                            : "Ask a follow-up about this review...";
     }
     return NARROW.matches ? "Ask about a UX problem..."
                           : "Ask about a UX flow, screen, interaction, or product problem...";
@@ -41,6 +53,7 @@
   var BASIS_LABEL = {
     observed: "Seen in your screenshot",
     reported: "From your description",
+    context: "From the earlier review",
     assumed: "Assumption \u2014 worth checking"
   };
   var PRIORITY_LABEL = { high: "High priority", medium: "Medium priority", low: "Low priority" };
@@ -211,16 +224,17 @@
     this.detail = detail || "";
   }
 
-  function postJson(path, body, timeoutMs) {
+  function requestJson(method, path, body, timeoutMs) {
     var controller = new AbortController();
-    var timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+    var timer = setTimeout(function () { controller.abort(); }, timeoutMs || 30000);
+    var options = { method: method, headers: { Accept: "application/json" },
+                    credentials: "same-origin", signal: controller.signal };
+    if (body !== undefined) {
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
+    }
 
-    return fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: controller.signal
-    }).catch(function (err) {
+    return fetch(path, options).catch(function (err) {
       throw new ApiError(err && err.name === "AbortError" ? "timeout" : "unreachable");
     }).then(function (response) {
       return response.text().then(function (raw) {
@@ -233,7 +247,13 @@
         if (!data || typeof data !== "object" || Array.isArray(data)) {
           throw new ApiError("malformed");
         }
-        if (!response.ok) { throw new ApiError("failed", first(data.error)); }
+        if (!response.ok) {
+          var failure = new ApiError(response.status === 401 ? "signed_out" : "failed",
+                                     first(data.error));
+          failure.status = response.status;
+          failure.limit = data.limit || "";
+          throw failure;
+        }
         return data;
       });
     }).then(
@@ -241,6 +261,9 @@
       function (err) { clearTimeout(timer); throw err; }
     );
   }
+
+  function postJson(path, body, timeoutMs) { return requestJson("POST", path, body, timeoutMs); }
+  function getJson(path) { return requestJson("GET", path); }
 
   /* User-facing wording only: no framework, service or endpoint names. */
   function failureText(err) {
@@ -254,6 +277,7 @@
       return "That took too long to come back. It may still be finishing - try again in a moment.";
     }
     if (err.kind === "malformed") { return "The copilot sent back a response I could not read."; }
+    if (err.kind === "signed_out") { return "Your session has ended. Sign in again to continue."; }
     return err.detail || "The copilot could not complete that request.";
   }
 
@@ -286,6 +310,7 @@
 
   var log = $("log");
   var welcome = $("welcome");
+  var composerWrap = $("composer-wrap");
   var composer = $("composer");
   var promptInput = $("prompt");
   var sendButton = $("send");
@@ -296,12 +321,37 @@
   var attachmentThumb = $("attachment-thumb");
   var attachmentName = $("attachment-name");
   var attachmentRemove = $("attachment-remove");
+  var reattachButton = $("reattach");
   var dropzone = $("dropzone");
+
+  /* The upload surface on the empty state */
+  var uploadEmpty = $("upload-empty");
+  var uploadForm = $("upload-form");
+  var uploadThumb = $("upload-thumb");
+  var uploadName = $("upload-name");
+  var uploadGoal = $("upload-goal");
+  var uploadSubmit = $("upload-submit");
+  var uploadRemove = $("upload-remove");
+  var uploadError = $("upload-error");
+  var uploadChoose = $("upload-choose");
+  var welcomeStatus = $("welcome-status");
+  var examples = $("examples");
 
   var busy = false;
   var turnCount = 0;
   var turnSeq = 0;
   var attachment = null;   /* { dataUrl, name, bytes } - in memory only */
+  var lastImage = null;    /* the open conversation's screenshot, while this tab lives */
+
+  /* Who is here (GET /me) and which saved conversation is open. */
+  var account = { enabled: false, user: null, quota: null, limits: null };
+  var conversationId = null;
+  var returnMessage = "";  /* e.g. "Sign-in was cancelled", shown until the first review */
+
+  function onWelcome() { return !welcome.hidden; }
+
+  /* Where a message about an attachment belongs: the upload card or the composer. */
+  function errorTarget() { return onWelcome() ? uploadError : composerError; }
 
   function autoGrow() {
     promptInput.style.height = "auto";
@@ -315,18 +365,26 @@
     promptInput.readOnly = state;
     attachButton.disabled = state;
     attachmentRemove.disabled = state;
+    uploadSubmit.disabled = state;
+    uploadChoose.disabled = state;
+    uploadRemove.disabled = state;
+    reattachButton.disabled = state;
   }
 
-  function appendUserMessage(text, image) {
+  /* A saved conversation has no image to show: screenshots are never stored. */
+  function appendUserMessage(text, image, storedScreenshot) {
     var parts = [];
     if (image) {
       parts.push(el("img", { className: "bubble__image",
                              attrs: { src: image.dataUrl, alt: "Your screenshot: " + image.name } }));
+    } else if (storedScreenshot) {
+      parts.push(el("p", { className: "bubble__placeholder",
+                           text: "Screenshot \u00b7 not stored" }));
     }
     parts.push(text ? el("p", { text: text })
                     : el("p", { className: "bubble__muted", text: "Review this screenshot" }));
     var message = el("article", { className: "msg msg--user" }, [
-      el("div", { className: "bubble" + (image ? " bubble--image" : "") }, parts)
+      el("div", { className: "bubble" + (image || storedScreenshot ? " bubble--image" : "") }, parts)
     ]);
     log.appendChild(message);
     return message;
@@ -394,32 +452,59 @@
     });
   }
 
-  function setAttachment(next) {
-    attachment = next;
-    attachmentBox.hidden = !next;
-    composer.classList.toggle("has-attachment", !!next);
-    if (next) {
+  /* One attachment, shown where the user is: in the upload card on the empty state,
+     in the composer during a conversation. */
+  function renderAttachment() {
+    var hero = onWelcome();
+    var next = attachment;
+    uploadEmpty.hidden = !!(next && hero);
+    uploadForm.hidden = !(next && hero);
+    if (next && hero) {
+      uploadThumb.src = next.dataUrl;
+      uploadThumb.alt = "Preview of " + next.name;
+      uploadName.textContent = next.name + " \u00b7 " + formatSize(next.bytes);
+    } else {
+      uploadThumb.removeAttribute("src");
+    }
+    var inComposer = !!next && !hero;
+    attachmentBox.hidden = !inComposer;
+    composer.classList.toggle("has-attachment", inComposer);
+    if (inComposer) {
       attachmentThumb.src = next.dataUrl;
       attachmentName.textContent = next.name + " \u00b7 " + formatSize(next.bytes);
     } else {
       attachmentThumb.removeAttribute("src");
       attachmentName.textContent = "";
     }
-    promptInput.placeholder = placeholderFor(!!next);
+    promptInput.placeholder = placeholderFor(inComposer);
+    reattachButton.hidden = !(lastImage && !next && !hero && conversationId);
+  }
+
+  function setAttachment(next) {
+    attachment = next;
+    renderAttachment();
   }
 
   function attachFile(file, notice) {
     if (busy || !file) { return; }
-    composerError.textContent = "";
+    var target = errorTarget();
+    target.textContent = "";
     attachButton.classList.add("is-busy");
     prepareImage(file)
       .then(function (prepared) {
+        /* Text typed into the composer before choosing an image on the empty state
+           becomes the "what to improve" note, so nothing is lost. */
+        if (onWelcome() && promptInput.value.trim() && !uploadGoal.value.trim()) {
+          uploadGoal.value = promptInput.value.trim();
+          promptInput.value = "";
+          autoGrow();
+        }
         setAttachment(prepared);
-        if (notice) { composerError.textContent = notice; }
-        promptInput.focus();
+        if (notice) { errorTarget().textContent = notice; }
+        (onWelcome() ? uploadGoal : promptInput).focus();
       })
       .catch(function (err) {
-        composerError.textContent = (err && err.message) || "That image could not be attached.";
+        target.textContent = (err && err.message) || "That image could not be attached.";
       })
       .then(function () { attachButton.classList.remove("is-busy"); });
   }
@@ -431,6 +516,7 @@
   }
 
   attachButton.addEventListener("click", function () { if (!busy) { fileInput.click(); } });
+  uploadChoose.addEventListener("click", function () { if (!busy) { fileInput.click(); } });
 
   fileInput.addEventListener("change", function () {
     if (fileInput.files && fileInput.files[0]) { attachFile(fileInput.files[0]); }
@@ -442,10 +528,24 @@
     promptInput.focus();
   });
 
+  uploadRemove.addEventListener("click", function () {
+    setAttachment(null);
+    uploadError.textContent = "";
+    uploadChoose.focus();
+  });
+
+  reattachButton.addEventListener("click", function () {
+    if (lastImage && !busy) {
+      setAttachment(lastImage);
+      promptInput.focus();
+    }
+  });
+
   /* Paste a screenshot straight from the clipboard. */
   document.addEventListener("paste", function (event) {
     var target = event.target;
-    if (target && target !== promptInput && /^(INPUT|TEXTAREA)$/.test(target.tagName)) { return; }
+    if (target && target !== promptInput && target !== uploadGoal &&
+        /^(INPUT|TEXTAREA)$/.test(target.tagName)) { return; }
     var picked = firstImage(event.clipboardData && event.clipboardData.files);
     if (!picked.file || !/^image\//.test(picked.file.type)) { return; }
     event.preventDefault();
@@ -497,9 +597,13 @@
       body
     ]);
     log.appendChild(message);
+    return turnApi(body);
+  }
 
+  /* add() appends below everything so far; slot() reserves a place for content that
+     arrives later (visual examples asked for after the actions row was drawn). */
+  function turnApi(body) {
     var statusRow = null;
-
     return {
       add: function (node) {
         if (!node) { return; }
@@ -519,6 +623,11 @@
       },
       endStatus: function () {
         if (statusRow) { statusRow.remove(); statusRow = null; }
+      },
+      slot: function () {
+        var box = el("div", { className: "slot" });
+        body.appendChild(box);
+        return turnApi(box);
       }
     };
   }
@@ -635,11 +744,110 @@
     ]);
   }
 
+  /* ------------------------------------------------------------- UX Score */
+
+  var CONFIDENCE_LABEL = { high: "High confidence", medium: "Medium confidence",
+                           low: "Low confidence" };
+  // Mirrors score.SEVERITY_LABEL: the worst problem's severity sets the dimension score.
+  var SEVERITY_LABEL = { minor: "minor", friction: "slows users down",
+                         errors: "likely to cause errors", blocking: "blocks or excludes users" };
+
+  function formatScore(value) { return String(Math.round(value * 10) / 10); }
+
+  /* Whole and half stars; the number is always printed next to them, so the stars are
+     decoration for sighted readers and the accessible name carries the value. */
+  function stars(value, label) {
+    var wrap = el("span", { className: "stars", attrs: { role: "img", "aria-label": label } });
+    for (var i = 1; i <= 5; i += 1) {
+      var cls = value >= i ? "star star--full" : (value >= i - 0.5 ? "star star--half" : "star");
+      wrap.appendChild(el("span", { className: cls, text: "\u2605", attrs: { "aria-hidden": "true" } }));
+    }
+    return wrap;
+  }
+
+  function dimensionItem(d) {
+    if (d.status !== "assessed") {
+      return el("li", { className: "dim dim--na" }, [
+        el("div", { className: "dim__top" }, [
+          el("span", { className: "dim__label", text: d.label }),
+          el("span", { className: "dim__na", text: "Not assessed" })
+        ]),
+        d.note ? el("p", { className: "dim__note", text: d.note }) : null
+      ]);
+    }
+    return el("li", { className: "dim" }, [
+      el("div", { className: "dim__top" }, [
+        el("span", { className: "dim__label", text: d.label }),
+        stars(d.score, d.label + ": " + d.score + " out of 5"),
+        el("span", { className: "dim__value", text: d.score + "/5" })
+      ]),
+      el("p", { className: "dim__note" }, [
+        document.createTextNode(d.note || ""),
+        el("span", { className: "dim__conf", text: CONFIDENCE_LABEL[d.confidence] || "" })
+      ]),
+      el("ul", { className: "factors" }, (d.factors || []).map(function (f) {
+        var positive = f.effect === "positive";
+        return el("li", { className: "factor factor--" + (positive ? "positive" : "negative") }, [
+          el("span", { className: "factor__sign", text: positive ? "+" : "\u2212",
+                       attrs: { "aria-hidden": "true" } }),
+          el("span", { className: "sr-only", text: positive ? "Strength: " : "Issue: " }),
+          el("span", { className: "factor__text" }, [
+            document.createTextNode(f.text),
+            !positive && SEVERITY_LABEL[f.severity]
+              ? el("span", { className: "factor__sev factor__sev--" + f.severity,
+                             text: SEVERITY_LABEL[f.severity] })
+              : null
+          ])
+        ]);
+      }))
+    ]);
+  }
+
+  function scoreCard(score) {
+    var how = el("a", { className: "score__how", text: "How it\u2019s scored",
+                        attrs: { href: "/ux-score", target: "_blank", rel: "noopener" } });
+    var dims = Array.isArray(score.dimensions) ? score.dimensions : [];
+    if (score.overall == null && !dims.length) {
+      return el("section", { className: "score score--withheld", attrs: { "aria-label": "UX Score" } }, [
+        el("p", { className: "score__eyebrow", text: "UX Score" }),
+        el("p", { className: "score__none" }, [
+          document.createTextNode((score.withheld_reason || "No score for this review.") + " "),
+          how
+        ])
+      ]);
+    }
+    var main = score.overall != null
+      ? el("div", { className: "score__main" }, [
+          stars(score.overall, "UX Score " + formatScore(score.overall) + " out of 5"),
+          el("p", { className: "score__value" }, [
+            el("strong", { text: formatScore(score.overall) }),
+            document.createTextNode(" / 5")
+          ]),
+          score.band ? el("span", { className: "score__band", text: score.band }) : null
+        ])
+      : el("p", { className: "score__none", text: score.withheld_reason || "" });
+    return el("section", { className: "score", attrs: { "aria-label": "UX Score" } }, [
+      el("p", { className: "score__eyebrow", text: "UX Score" }),
+      main,
+      el("p", { className: "score__note" }, [
+        document.createTextNode("AI heuristic estimate from one screenshot, not a validated " +
+                                "usability metric. "),
+        how
+      ]),
+      dims.length ? el("details", { className: "score__details" }, [
+        el("summary", { text: "Score breakdown \u00b7 " + (score.assessed || 0) +
+                              " of 5 areas assessed" }),
+        el("ul", { className: "dims" }, dims.map(dimensionItem))
+      ]) : null
+    ]);
+  }
+
   /* The review reads like a short article: the summary as the lede, a quiet line on
      what it is based on, then points. A theme gets its own heading only when it holds
      two or more points; a single point stands on its own heading. */
   function renderStructured(turn, data, ctx) {
     var r = data.review;
+    if (data.score) { turn.add(scoreCard(data.score)); }
     var box = el("div", { className: "review" });
 
     var bases = {};
@@ -652,6 +860,7 @@
     ctx.sharedBasis = basisList.length === 1 && BASIS_LABEL[basisList[0]] ? basisList[0] : "";
     var SHARED_NOTE = {
       observed: "Every point below is seen in your screenshot.",
+      context: "Every point below builds on the earlier review.",
       reported: "Every point below comes from your description.",
       assumed: "Every point below is an assumption worth checking with your users or data."
     };
@@ -1029,64 +1238,205 @@
 
   /* ---------------------------------------------------------- the exchange */
 
+  function scrollToNode(node) {
+    node.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+  }
+
+  function showConversationView() {
+    welcome.hidden = true;
+    composerWrap.hidden = false;
+    examples.hidden = true;
+    renderAttachment();
+  }
+
+  function clearLog() {
+    Array.prototype.slice.call(log.children).forEach(function (child) {
+      if (child !== welcome) { child.remove(); }
+    });
+  }
+
+  /* Back to the empty state: a new review. */
+  function showWelcome() {
+    clearLog();
+    conversationId = null;
+    lastImage = null;
+    welcome.hidden = false;
+    composerWrap.hidden = true;
+    examples.hidden = true;
+    uploadError.textContent = "";
+    composerError.textContent = "";
+    renderAttachment();
+    markActiveConversation();
+    updateQuotaNote();
+  }
+
+  function signInLink(text) {
+    var a = el("a", { className: "btn btn--ghost btn--small", text: text || "Sign in with Google",
+                      attrs: { href: "/auth/login" } });
+    if (window.top !== window.self) {   /* Google refuses to sign in inside a frame */
+      a.setAttribute("target", "_blank");
+      a.setAttribute("rel", "noopener");
+    }
+    return a;
+  }
+
+  function researchUnavailable(turn, text, tone) {
+    turn.add(el("div", { className: "visuals" }, [
+      sectionLabel(VISUALS_TITLE), note(text, tone || "note--muted")
+    ]));
+  }
+
+  /* Guests: the review, then the visual research from the browser, as before. */
+  function guestAnswer(turn, review, query, turnId) {
+    renderReview(turn, review, turnId);
+    if (review.status !== "completed") { return null; }
+    if (account.enabled) {
+      turn.add(el("p", { className: "note note--muted note--invite" }, [
+        document.createTextNode("Sign in to save this review and ask follow-up questions about it. "),
+        signInLink()
+      ]));
+    }
+    var payload = deriveResearchInput(review, query);
+    if (!payload) {
+      researchUnavailable(turn, "No strong visual references found for this recommendation.");
+      turnActions(turn, null, review, null);
+      return null;
+    }
+    turn.status("Finding relevant visual examples…");
+    return postJson("/visual-research", payload, VISUAL_TIMEOUT_MS)
+      .then(function (research) {
+        turn.endStatus();
+        renderVisual(turn, research);
+        turnActions(turn, payload, review, research);
+      })
+      .catch(function (err) {
+        turn.endStatus();
+        researchUnavailable(turn, failureText(err), "note--warn");
+        turnActions(turn, payload, review, null);
+      });
+  }
+
+  /* Signed in: the server runs the research for a stored answer and keeps it with it. */
+  function storedResearch(slot, cid, messageId) {
+    slot.status("Finding relevant visual examples…");
+    return postJson("/conversations/" + cid + "/messages/" + messageId + "/research", {},
+                    VISUAL_TIMEOUT_MS)
+      .then(function (data) {
+        slot.endStatus();
+        var research = data.research || {};
+        if (research.status === "no_input") {
+          researchUnavailable(slot, "No strong visual references found for this answer.");
+        } else {
+          renderVisual(slot, research);
+        }
+      })
+      .catch(function (err) {
+        slot.endStatus();
+        researchUnavailable(slot, failureText(err), "note--warn");
+      });
+  }
+
+  /* One stored answer (live or loaded from history). auto: run the visual research
+     now (the first review of a conversation); otherwise offer it, to keep follow-ups
+     cheap. */
+  function storedAnswer(turn, message, query, turnId, auto) {
+    var result = message.result || {};
+    renderReview(turn, result, turnId);
+    if (result.status !== "completed") { return null; }
+    var payload = deriveResearchInput(result, query);
+    var cid = conversationId;
+    var slot = turn.slot();
+    var pending = null;
+    if (message.research) {
+      if (message.research.status === "no_input") {
+        researchUnavailable(slot, "No strong visual references found for this answer.");
+      } else {
+        renderVisual(slot, message.research);
+      }
+    } else if (!message.id || !payload) {
+      if (!payload) { researchUnavailable(slot, "No strong visual references found for this answer."); }
+    } else if (auto) {
+      pending = storedResearch(slot, cid, message.id);
+    } else {
+      var offer = el("button", { className: "btn btn--ghost btn--small",
+                                 text: "Find visual examples", attrs: { type: "button" } });
+      var box = el("div", { className: "visuals visuals--offer" }, [offer]);
+      offer.addEventListener("click", function () {
+        if (busy) { return; }
+        box.remove();
+        setBusy(true);
+        storedResearch(slot, cid, message.id).then(function () { setBusy(false); });
+      });
+      slot.add(box);
+    }
+    turnActions(turn, payload, result, message.research || null);
+    return pending;
+  }
+
+  /* What a follow-up knows about a screenshot that is no longer there. */
+  function screenshotNotice(description) {
+    var parts = [el("p", { text: "Screenshots aren\u2019t saved. Follow-up questions use the " +
+                                 "written review and a short description of the screen. To ask " +
+                                 "about visual details, attach the screenshot again." })];
+    if (description) {
+      parts.push(el("details", { className: "point__more" }, [
+        el("summary", { text: "What follow-ups know about this screen" }),
+        el("p", { text: description })
+      ]));
+    }
+    return el("div", { className: "notice" }, parts);
+  }
+
   function ask(query, image) {
     setBusy(true);
-    welcome.hidden = true;
+    returnMessage = "";
+    var followUp = !!conversationId;
+    var signedIn = !!account.user;
+    showConversationView();
     turnSeq += 1;
     var turnId = turnSeq;
+    if (image) { lastImage = image; }
 
     var userMessage = appendUserMessage(query, image);
-    userMessage.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth",
-                                 block: "start" });
+    scrollToNode(userMessage);
 
     var turn = appendAssistantTurn();
-    turn.status(image ? "Reviewing the screenshot…" : "Reviewing the UX…");
+    turn.status(image ? "Reviewing the screenshot…"
+                      : (followUp ? "Thinking it through…" : "Reviewing the UX…"));
 
     var body = { query: query };
     if (image) { body.image = image.dataUrl; }
+    var path = !signedIn ? "/review"
+             : (followUp ? "/conversations/" + conversationId + "/messages" : "/conversations");
 
-    postJson("/review", body, REVIEW_TIMEOUT_MS)
-      .then(function (review) {
+    postJson(path, body, REVIEW_TIMEOUT_MS)
+      .then(function (data) {
         turn.endStatus();
-        renderReview(turn, review, turnId);
-
-        /* Clarification and rejection end the turn: there is no recommendation to
-           research yet, so no research call is made. */
-        if (review.status !== "completed") { return null; }
-
-        var payload = deriveResearchInput(review, query);
-        if (!payload) {
-          turn.add(el("div", { className: "visuals" }, [
-            sectionLabel(VISUALS_TITLE),
-            note("No strong visual references found for this recommendation.", "note--muted")
-          ]));
-          turnActions(turn, null, review, null);
-          return null;
+        if (!signedIn) { return guestAnswer(turn, data, query, turnId); }
+        if (data.warning) { turn.add(note(data.warning, "note--warn")); }
+        if (data.conversation) {
+          var isNew = !conversationId;
+          conversationId = data.conversation.id;
+          upsertConversation(data.conversation);
+          if (isNew && image && data.message && data.message.result &&
+              data.message.result.status === "completed") {
+            turn.add(screenshotNotice(data.message.screen_description));
+          }
         }
-
-        turn.status("Finding relevant visual examples…");
-        return postJson("/visual-research", payload, VISUAL_TIMEOUT_MS)
-          .then(function (research) {
-            turn.endStatus();
-            renderVisual(turn, research);
-            turnActions(turn, payload, review, research);
-          })
-          .catch(function (err) {
-            /* The review still stands on its own; the visuals are additive. */
-            turn.endStatus();
-            turn.add(el("div", { className: "visuals" }, [
-              sectionLabel(VISUALS_TITLE),
-              note(failureText(err), "note--warn")
-            ]));
-            turnActions(turn, payload, review, null);
-          });
+        return storedAnswer(turn, data.message || {}, query, turnId, !followUp);
       })
       .catch(function (err) {
         turn.endStatus();
         turn.add(note(failureText(err), "note--warn"));
+        if (err && err.limit && !signedIn && account.enabled) {
+          turn.add(el("p", { className: "note note--invite" }, [signInLink()]));
+        }
+        if (err && err.kind === "signed_out") { loadAccount(); }
       })
       .then(function () {
         setBusy(false);
+        renderAttachment();
+        refreshQuota();
         if (!reducedMotion()) { promptInput.focus({ preventScroll: true }); }
       });
   }
@@ -1104,8 +1454,26 @@
     promptInput.value = "";
     autoGrow();
     var image = attachment;
-    setAttachment(null);
+    attachment = null;
     ask(query, image);
+  });
+
+  uploadForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (busy || !attachment) { return; }
+    var query = uploadGoal.value.trim();
+    var image = attachment;
+    attachment = null;
+    uploadGoal.value = "";
+    uploadError.textContent = "";
+    ask(query, image);
+  });
+
+  uploadGoal.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      uploadForm.requestSubmit ? uploadForm.requestSubmit() : uploadSubmit.click();
+    }
   });
 
   promptInput.addEventListener("input", function () {
@@ -1120,8 +1488,15 @@
     }
   });
 
-  /* Example prompts on the empty state: fill the composer, let the user send it. */
-  Array.prototype.forEach.call($("examples").querySelectorAll(".chip"), function (chip) {
+  /* The secondary path: a text question without a screenshot. */
+  $("text-mode").addEventListener("click", function () {
+    composerWrap.hidden = false;
+    examples.hidden = false;
+    promptInput.focus();
+  });
+
+  /* Example prompts: fill the composer, let the user send it. */
+  Array.prototype.forEach.call(examples.querySelectorAll(".chip"), function (chip) {
     chip.addEventListener("click", function () {
       promptInput.value = chip.textContent.trim().replace(/\s+/g, " ");
       autoGrow();
@@ -1129,11 +1504,387 @@
     });
   });
 
-  promptInput.placeholder = placeholderFor(false);
-  if (NARROW.addEventListener) {
-    NARROW.addEventListener("change", function () {
-      promptInput.placeholder = placeholderFor(!!attachment);
+  /* ======================================================= saved reviews */
+
+  var sidebar = $("sidebar");
+  var scrim = $("sidebar-scrim");
+  var historyToggle = $("history-toggle");
+  var convList = $("conv-list");
+  var convEmpty = $("conv-empty");
+  var conversations = [];
+  var DRAWER = window.matchMedia("(max-width: 1023px)");
+
+  function setDrawer(open) {
+    document.body.classList.toggle("drawer-open", open);
+    historyToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    scrim.hidden = !open;
+    if (open) { $("new-review").focus(); }
+  }
+
+  historyToggle.addEventListener("click", function () {
+    setDrawer(!document.body.classList.contains("drawer-open"));
+  });
+  scrim.addEventListener("click", function () { setDrawer(false); });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && document.body.classList.contains("drawer-open")) {
+      setDrawer(false);
+      historyToggle.focus();
+    }
+  });
+
+  function closeDrawerOnSmall() { if (DRAWER.matches) { setDrawer(false); } }
+
+  $("new-review").addEventListener("click", function () {
+    if (busy) { return; }
+    showWelcome();
+    closeDrawerOnSmall();
+    $("upload-choose").focus();
+  });
+
+  $("home").addEventListener("click", function (event) {
+    if (!account.user || busy) { return; }
+    event.preventDefault();
+    showWelcome();
+  });
+
+  var DAY_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+  var TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+  function shortDate(iso) {
+    var date = new Date(iso);
+    if (isNaN(date)) { return ""; }
+    return date.toDateString() === new Date().toDateString()
+      ? TIME_FORMAT.format(date) : DAY_FORMAT.format(date);
+  }
+
+  function markActiveConversation() {
+    Array.prototype.forEach.call(convList.children, function (item) {
+      var open = item.querySelector(".conv__open");
+      if (!open) { return; }
+      if (item.dataset.id === conversationId) {
+        open.setAttribute("aria-current", "page");
+      } else {
+        open.removeAttribute("aria-current");
+      }
     });
   }
+
+  function conversationItem(conv) {
+    var item = el("li", { className: "conv", attrs: { "data-id": conv.id } });
+    var open = el("button", { className: "conv__open", attrs: { type: "button" } }, [
+      el("span", { className: "conv__title", text: conv.title }),
+      el("span", { className: "conv__meta",
+                   text: shortDate(conv.updated_at) + (conv.has_screenshot ? " \u00b7 Screenshot" : "") })
+    ]);
+    var rename = el("button", { className: "conv__tool", text: "Rename",
+                                attrs: { type: "button", "aria-label": "Rename \u201c" + conv.title + "\u201d" } });
+    var remove = el("button", { className: "conv__tool conv__tool--danger", text: "Delete",
+                                attrs: { type: "button", "aria-label": "Delete \u201c" + conv.title + "\u201d" } });
+    var tools = el("div", { className: "conv__tools" }, [rename, remove]);
+    item.appendChild(open);
+    item.appendChild(tools);
+
+    open.addEventListener("click", function () { openConversation(conv.id); });
+
+    rename.addEventListener("click", function () {
+      var input = el("input", { className: "conv__input",
+                                attrs: { type: "text", maxlength: "80", value: conv.title,
+                                         "aria-label": "New title" } });
+      var done = false;
+      function finish(save) {
+        if (done) { return; }
+        done = true;
+        var title = input.value.trim();
+        if (!save || !title || title === conv.title) { renderConversations(); return; }
+        requestJson("PATCH", "/conversations/" + conv.id, { title: title })
+          .then(function (data) { upsertConversation(data.conversation, true); })
+          .catch(function (err) { renderConversations(); welcomeStatus.textContent = failureText(err); });
+      }
+      input.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") { event.preventDefault(); finish(true); }
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finish(false); }
+      });
+      input.addEventListener("blur", function () { finish(true); });
+      item.replaceChild(input, open);
+      tools.hidden = true;
+      input.focus();
+      input.select();
+    });
+
+    remove.addEventListener("click", function () {
+      var yes = el("button", { className: "btn btn--danger btn--small", text: "Delete",
+                               attrs: { type: "button" } });
+      var no = el("button", { className: "btn btn--ghost btn--small", text: "Keep",
+                              attrs: { type: "button" } });
+      var confirmBox = el("div", { className: "conv__confirm", attrs: { role: "group",
+                                   "aria-label": "Confirm delete" } }, [
+        el("p", { text: "Delete this review for good?" }),
+        el("div", { className: "actions" }, [yes, no])
+      ]);
+      tools.hidden = true;
+      item.appendChild(confirmBox);
+      no.focus();
+      no.addEventListener("click", function () {
+        confirmBox.remove();
+        tools.hidden = false;
+        remove.focus();
+      });
+      yes.addEventListener("click", function () {
+        yes.disabled = true;
+        requestJson("DELETE", "/conversations/" + conv.id)
+          .then(function () {
+            conversations = conversations.filter(function (c) { return c.id !== conv.id; });
+            if (conversationId === conv.id) { showWelcome(); }
+            renderConversations();
+            $("new-review").focus();
+          })
+          .catch(function (err) {
+            yes.disabled = false;
+            confirmBox.firstChild.textContent = failureText(err);
+          });
+      });
+    });
+    return item;
+  }
+
+  function renderConversations() {
+    convList.textContent = "";
+    conversations.forEach(function (conv) { convList.appendChild(conversationItem(conv)); });
+    convEmpty.hidden = conversations.length > 0;
+    markActiveConversation();
+  }
+
+  /* Put a new or changed conversation at the top (or keep its place on rename). */
+  function upsertConversation(conv, keepPlace) {
+    var index = -1;
+    conversations.forEach(function (c, i) { if (c.id === conv.id) { index = i; } });
+    if (index >= 0 && keepPlace) {
+      conversations[index] = conv;
+    } else {
+      if (index >= 0) { conversations.splice(index, 1); }
+      conversations.unshift(conv);
+    }
+    renderConversations();
+  }
+
+  function refreshConversations() {
+    return getJson("/conversations")
+      .then(function (data) {
+        conversations = Array.isArray(data.conversations) ? data.conversations : [];
+        renderConversations();
+      })
+      .catch(function () { convEmpty.textContent = "Saved reviews could not be loaded."; });
+  }
+
+  function openConversation(id) {
+    if (busy) { return; }
+    setBusy(true);
+    getJson("/conversations/" + encodeURIComponent(id))
+      .then(function (data) {
+        clearLog();
+        conversationId = data.conversation.id;
+        lastImage = null;
+        attachment = null;
+        showConversationView();
+        var question = "";
+        var noticeShown = false;
+        (data.messages || []).forEach(function (message) {
+          if (message.role === "user") {
+            question = message.content || "";
+            appendUserMessage(question, null, message.had_screenshot);
+            return;
+          }
+          turnSeq += 1;
+          var turn = appendAssistantTurn();
+          storedAnswer(turn, message, question, turnSeq, false);
+          if (!noticeShown && data.conversation.has_screenshot && message.screen_description) {
+            turn.add(screenshotNotice(message.screen_description));
+            noticeShown = true;
+          }
+        });
+        markActiveConversation();
+        closeDrawerOnSmall();
+        var last = log.lastElementChild;
+        if (last) { last.scrollIntoView({ block: "start" }); }
+      })
+      .catch(function (err) {
+        if (err && err.status === 404) { refreshConversations(); }
+        showWelcome();
+        welcomeStatus.textContent = failureText(err);
+      })
+      .then(function () {
+        setBusy(false);
+        renderAttachment();
+      });
+  }
+
+  /* ============================================================= account */
+
+  var accountBox = $("account");
+  var signInButton = $("sign-in");
+  var accountButton = $("account-button");
+  var accountMenu = $("account-menu");
+  var consentBox = $("consent");
+
+  if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
+    $("paste-key").textContent = "\u2318V";
+  }
+  if (window.top !== window.self) {
+    signInButton.setAttribute("target", "_blank");
+    signInButton.setAttribute("rel", "noopener");
+  }
+
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+
+  function quotaText() {
+    var q = account.quota;
+    if (!q) { return ""; }
+    var reviews = Math.max(0, q.reviews.limit - q.reviews.used);
+    var shots = Math.min(reviews, Math.max(0, q.screenshots.limit - q.screenshots.used));
+    if (!reviews) {
+      return account.user ? "You\u2019ve used today\u2019s reviews. They reset at midnight UTC."
+                          : "You\u2019ve used today\u2019s guest reviews.";
+    }
+    return plural(reviews, "review") + " left today, " + shots + " with a screenshot.";
+  }
+
+  function updateQuotaNote() {
+    var text = quotaText();
+    if (account.enabled && !account.user && account.limits) {
+      text += " Signed-in users get " + account.limits.user.reviews + " a day and saved reviews.";
+    }
+    welcomeStatus.textContent = [returnMessage, text].filter(Boolean).join(" ");
+    $("account-quota").textContent = quotaText();
+  }
+
+  function refreshQuota() {
+    if (!account.enabled) { return; }
+    getJson("/me").then(function (me) {
+      account.quota = me.quota;
+      if (account.user && !me.user) {   /* signed out elsewhere, or account deleted */
+        account.user = null;
+        renderAccount();
+      }
+      updateQuotaNote();
+    }).catch(function () {});
+  }
+
+  function setMenu(open) {
+    accountMenu.hidden = !open;
+    accountButton.setAttribute("aria-expanded", open ? "true" : "false");
+    if (!open) {
+      $("delete-account-confirm").hidden = true;
+      $("delete-account").hidden = false;
+    }
+  }
+
+  accountButton.addEventListener("click", function (event) {
+    event.stopPropagation();
+    setMenu(accountMenu.hidden);
+  });
+  document.addEventListener("click", function (event) {
+    if (!accountMenu.hidden && !accountMenu.contains(event.target)) { setMenu(false); }
+  });
+  accountMenu.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") { setMenu(false); accountButton.focus(); }
+  });
+
+  consentBox.addEventListener("change", function () {
+    var wanted = consentBox.checked;
+    consentBox.disabled = true;
+    requestJson("PATCH", "/me", { analytics_consent: wanted })
+      .then(function (data) { account.user.analytics_consent = data.analytics_consent; })
+      .catch(function () { consentBox.checked = !wanted; })
+      .then(function () { consentBox.disabled = false; });
+  });
+
+  $("sign-out").addEventListener("click", function () {
+    postJson("/auth/logout", {}).then(function () { window.location.href = "/"; },
+                                      function () { window.location.href = "/"; });
+  });
+
+  $("delete-account").addEventListener("click", function () {
+    $("delete-account").hidden = true;
+    $("delete-account-confirm").hidden = false;
+    $("delete-account-no").focus();
+  });
+  $("delete-account-no").addEventListener("click", function () {
+    $("delete-account-confirm").hidden = true;
+    $("delete-account").hidden = false;
+    $("delete-account").focus();
+  });
+  $("delete-account-yes").addEventListener("click", function () {
+    var button = $("delete-account-yes");
+    button.disabled = true;
+    requestJson("DELETE", "/me")
+      .then(function () { window.location.href = "/?account=deleted"; })
+      .catch(function (err) {
+        button.disabled = false;
+        $("delete-account-confirm").firstElementChild.textContent = failureText(err);
+      });
+  });
+
+  function renderAccount() {
+    var user = account.user;
+    accountBox.hidden = !account.enabled;
+    signInButton.hidden = !!user;
+    accountButton.hidden = !user;
+    sidebar.hidden = !user;
+    historyToggle.hidden = !user;
+    document.body.classList.toggle("has-sidebar", !!user);
+    if (user) {
+      var avatar = $("account-avatar");
+      var initial = $("account-initial");
+      if (/^https:\/\//.test(user.avatar_url || "")) {
+        avatar.src = user.avatar_url;
+        avatar.hidden = false;
+        initial.hidden = true;
+      } else {
+        avatar.hidden = true;
+        initial.hidden = false;
+        initial.textContent = (user.name || user.email || "?").charAt(0).toUpperCase();
+      }
+      $("account-name").textContent = user.name || "Signed in";
+      $("account-email").textContent = user.email;
+      consentBox.checked = !!user.analytics_consent;
+      $("admin-link").hidden = !user.is_admin;
+    }
+    updateQuotaNote();
+  }
+
+  function loadAccount() {
+    return getJson("/me")
+      .then(function (me) {
+        account.enabled = !!me.accounts_enabled;
+        account.user = me.user || null;
+        account.quota = me.quota || null;
+        account.limits = me.limits || null;
+        renderAccount();
+        if (account.user) { refreshConversations(); }
+      })
+      .catch(function () { renderAccount(); });
+  }
+
+  /* Messages from the sign-in round trip (and account deletion), shown once. */
+  var SIGNIN_MESSAGES = {
+    cancelled: "Sign-in was cancelled. You can keep using the Copilot as a guest.",
+    failed: "Sign-in didn\u2019t work. Please try again.",
+    unverified: "That Google account has no verified email address, so it can\u2019t be used here."
+  };
+  (function showReturnMessage() {
+    var params = new URLSearchParams(window.location.search);
+    var message = SIGNIN_MESSAGES[params.get("signin")] ||
+      (params.get("account") === "deleted" ? "Your account and saved reviews were deleted." : "");
+    if (!message) { return; }
+    window.history.replaceState(null, "", window.location.pathname);
+    returnMessage = message;
+  })();
+
+  promptInput.placeholder = placeholderFor(false);
+  if (NARROW.addEventListener) {
+    NARROW.addEventListener("change", function () { renderAttachment(); });
+  }
   autoGrow();
+  renderAttachment();
+  loadAccount();
 })();

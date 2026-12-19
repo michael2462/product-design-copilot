@@ -3,8 +3,14 @@
 The generator returns JSON (app/rag/prompts.py review_schema):
 
     summary     executive summary, 2-3 sentences, naming the first one or two changes
+                (in a follow-up: the direct answer to the question)
     based_on    what the review rests on (screenshot or assumed context)
-    sections    [{title, points: [{heading, basis, priority, body, more, citations}]}]
+    screen_description
+                screenshot reviews only: a neutral description of the screen, stored so
+                follow-up questions have context after the image itself is gone
+    sections    [{title, points: [{heading, basis, priority, body, more, citations
+                                   [, dimension]}]}]
+    assessment  first screenshot review only: the UX Score rubric (app/graph/score.py)
 
 Each recommendation lives in exactly one point: the heading names the issue and its
 fix, body is one paragraph (what is wrong, why it matters, the change), more is
@@ -22,13 +28,16 @@ from __future__ import annotations
 
 import re
 
+from app.graph import score as ux_score
+
 MAX_SECTIONS = 5
 MAX_POINTS = 4            # per section
 MAX_TOTAL_POINTS = 7
+MAX_FOLLOWUP_POINTS = 3
 DUPLICATE_OVERLAP = 0.5   # word overlap (Jaccard) above which two points say the same
 
 BASIS_TEXT = {"observed": "seen in the screenshot", "reported": "stated by the user",
-              "assumed": "assumption to check"}
+              "context": "from the earlier review", "assumed": "assumption to check"}
 PRIORITIES = ("high", "medium", "low")
 
 _INLINE = re.compile(r"\s*\[(K\d+(?:\s*,\s*K\d+)*)\]")
@@ -76,20 +85,26 @@ def _same_point(a, b):
     return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= DUPLICATE_OVERLAP
 
 
-def normalize_review(review, labels):
+def normalize_review(review, labels, *, max_points=MAX_TOTAL_POINTS):
+    """Make the generator's JSON safe to render (see the module docstring).
+
+    screen_description, assessment and per-point dimension are kept only when the
+    generator was asked for them (they are absent from the schema otherwise)."""
     known = set(labels)
     out = {"summary": "", "based_on": "", "sections": []}
     if not isinstance(review, dict):
         return out
     out["summary"] = _item_text(review.get("summary"), [], known)
     out["based_on"] = _item_text(review.get("based_on"), [], known)
+    if "screen_description" in review:
+        out["screen_description"] = _text(review.get("screen_description"))
     kept = []
     for section in (review.get("sections") or [])[:MAX_SECTIONS]:
         if not isinstance(section, dict):
             continue
         points = []
         for raw in (section.get("points") or [])[:MAX_POINTS]:
-            if not isinstance(raw, dict) or len(kept) >= MAX_TOTAL_POINTS:
+            if not isinstance(raw, dict) or len(kept) >= max_points:
                 continue
             cites = _citations(raw.get("citations"), known)
             point = {
@@ -100,6 +115,9 @@ def normalize_review(review, labels):
                 "more": _item_text(raw.get("more"), cites, known),
                 "citations": cites,
             }
+            if "dimension" in raw:
+                point["dimension"] = (raw["dimension"] if raw["dimension"] in ux_score.DIMENSION_IDS
+                                      else "other")
             if not (point["heading"] and point["body"]):
                 continue
             twin = next((p for p in kept if _same_point(p, point)), None)
@@ -110,6 +128,8 @@ def normalize_review(review, labels):
             points.append(point)
         if points:
             out["sections"].append({"title": _text(section.get("title")), "points": points})
+    if "assessment" in review:
+        out["assessment"] = ux_score.normalize_assessment(review.get("assessment"))
     return out
 
 
@@ -120,6 +140,7 @@ def structure_problems(review):
         problems.append("Write the executive summary.")
     if not review["sections"]:
         problems.append("Give 3 to 6 points, each with a heading and a paragraph.")
+    problems += ux_score.consistency_problems(review.get("assessment"), review)
     return problems
 
 
@@ -142,6 +163,9 @@ def render_text(review, units):
             lines.append(f"{p['heading']} ({p['priority']} priority; {BASIS_TEXT[p['basis']]})")
             lines.append(" ".join(part for part in (p["body"], p["more"]) if part)
                          + _cite(p["citations"]))
+    score_text = ux_score.render_text(review.get("assessment"))
+    if score_text:
+        lines += ["", score_text]
     cited = cited_in(review)
     if cited:
         titles = {u.get("label"): u.get("title") for u in units}

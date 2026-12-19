@@ -123,6 +123,26 @@ michaelsheinberg.com), `nosniff`, a referrer policy and a permissions policy.
 Changing a variable takes effect on the next deployment (`vercel redeploy` or
 `vercel deploy --prod`).
 
+### 4.1 Accounts (optional; see [ACCOUNTS.md](ACCOUNTS.md))
+
+Accounts turn on only when all four of `DATABASE_URL`, `SECRET_KEY`,
+`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. Otherwise the deployment
+behaves as the guest-only demo. Setup steps: [ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md).
+
+| Variable | Preview | Production | Secret |
+|---|---|---|---|
+| `DATABASE_URL` | Neon `preview` branch, pooled | Neon `main` branch, pooled | **yes** |
+| `SECRET_KEY` | random, preview only | a different random value | **yes** |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | the Google web client | same client | secret: **yes** |
+| `APP_BASE_URL` | `https://product-design-copilot-preview.vercel.app` | the production origin | no |
+| `ADMIN_EMAILS` | owner's Google email | same | no |
+| `CRON_SECRET` | random | a different random value | **yes** |
+| `QUOTA_*`, `RETENTION_*_DAYS`, `MONTHLY_AI_BUDGET_USD` | defaults (2/1 guest, 8/4 user; 180/180/90 days; $5) | same | no |
+
+With a database, the `DAILY_LIMIT_*` global caps are counted in Postgres. Each
+database has its own counters, so the preview has separate caps. The OpenAI key, and
+therefore the $5 hard limit, is shared by preview and production.
+
 ## 5. Deployment process
 
 Prerequisites: Node.js (for `npx`), and the Vercel CLI logged in once with
@@ -150,6 +170,24 @@ Code is kept in the private GitHub repository `michael2462/product-design-copilo
 (branch `main`). Optional: `npx vercel git connect` to deploy automatically on every
 push.
 
+### Preview environment
+
+The preview has a stable address, **https://product-design-copilot-preview.vercel.app**.
+It's a `*.vercel.app` alias, so no DNS change is needed. Each new preview deployment
+is pointed at it:
+
+```bash
+npx vercel deploy                                   # prints the preview URL
+npx vercel alias set <preview-url> product-design-copilot-preview.vercel.app
+npx vercel curl /ready --deployment <preview-url>   # passes Deployment Protection
+```
+
+* The preview uses the Preview environment variables, including the Neon `preview`
+  branch, so it never touches production data.
+* Vercel Authentication protects it: only members of the Vercel account can open it,
+  unless a share link is created.
+* Cron jobs don't run on previews.
+
 ### Re-indexing the knowledge base
 
 Needed only when `knowledge-base/` changes. Run locally against the cloud cluster:
@@ -170,7 +208,11 @@ michaelsheinberg.com is on Cloudflare and stays there. A single record was added
 |---|---|---|---|
 | CNAME | `copilot` | `0a433b5acf39b12a.vercel-dns-017.com` | **DNS only (grey cloud)** |
 
-No other record was touched, so the portfolio site is unaffected. The proxy must stay
+No other record was touched, so the portfolio site is unaffected.
+
+> Checked 2026-12-19: `copilot.michaelsheinberg.com` does **not** resolve in public DNS
+> (NXDOMAIN from 1.1.1.1). Production answers at `product-design-copilot.vercel.app`.
+> Check the Cloudflare record before relying on the custom domain. The proxy must stay
 off: Vercel issues and renews the TLS certificate itself and needs to see the traffic
 directly.
 
@@ -257,6 +299,8 @@ Emergency switches, each followed by a redeploy:
 | Vercel | Hobby | $0 (non-commercial use; pauses instead of billing if limits are exceeded) |
 | Qdrant Cloud | Free tier | $0 (card on file, not charged) |
 | OpenAI | Dedicated project, **$5/month hard limit** | Cents per month at normal traffic; never more than $5 |
+| Neon Postgres (accounts) | Free plan: 1 GB, 100 CU-hours/month, no overage billing | $0 |
+| Google OAuth client | n/a | $0 |
 | Domain | Existing michaelsheinberg.com | $0 extra |
 | GitHub | Private repository | $0 |
 | **Total** | | **≈ $0–1/month typical, $5/month maximum** |

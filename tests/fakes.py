@@ -158,3 +158,46 @@ GOOD_ANSWER = ("What seems problematic\n- Assuming a consumer signup, the form a
                "Why it matters\n- Extra fields add effort [K2].\n"
                "Suggested improvements\n- Remove optional fields [K1].\n"
                "Relevant sources/principles used\n- [K1] Unit 05-02\n- [K2] Unit 05-04")
+
+
+# ---- Screenshot reviews with the UX Score (app/graph/score.py) --------------- #
+
+SEVERITY_FOR = {4: "minor", 3: "friction", 2: "errors", 1: "blocking"}
+
+
+def dim(score=4, text="The Continue button is low-contrast grey on white.",
+        confidence="high", note="Main reason for the rating."):
+    """One rubric dimension as the generator returns it, with one factor whose severity
+    yields `score` (5 = a strength only); score=0 means not assessed."""
+    if not score:
+        return {"factors": [], "status": "not_assessed", "confidence": "none",
+                "note": "No navigation is visible on this single dialog."}
+    factor = ({"effect": "positive", "severity": "none", "text": text} if score == 5 else
+              {"effect": "negative", "severity": SEVERITY_FOR[score], "text": text})
+    return {"factors": [factor], "status": "assessed", "confidence": confidence, "note": note}
+
+
+def assessment(clarity=2, hierarchy=4, accessibility=3, navigation=0, interaction=4):
+    return {"navigation_elements": ["menu"] if navigation else [],
+            "clarity": dim(clarity), "hierarchy": dim(hierarchy),
+            "accessibility": dim(accessibility), "navigation": dim(navigation),
+            "interaction": dim(interaction)}
+
+
+def scored_review(assessment_doc=None, sections=None,
+                  screen_description="A mobile signup form with seven fields and one button."):
+    """A first screenshot review: the review plus screen_description and assessment,
+    with points tagged by dimension so they agree with the default assessment."""
+    if sections is None:
+        sections = [{"title": "Labels and wording", "points": [
+            dict(point(heading="Name the button after its action", basis="observed",
+                       body="The button says OK, which does not say what happens. Rename it.",
+                       citations=("K1",)), dimension="clarity"),
+            dict(point(heading="Raise the contrast of the hint text", basis="observed",
+                       priority="medium", citations=("K2",),
+                       body="The light grey hints are hard to read. Darken them."),
+                 dimension="accessibility")]}]
+    return {"summary": "The form's button and hints are unclear; rename the button first.",
+            "based_on": "The screenshot of a mobile signup form.",
+            "screen_description": screen_description, "sections": sections,
+            "assessment": assessment_doc if assessment_doc is not None else assessment()}

@@ -1,0 +1,518 @@
+{
+  "runs_per_screen": 4,
+  "screens": [
+    {
+      "screen": "clear_signup",
+      "overall": [
+        3.5,
+        4.5,
+        4.0,
+        null
+      ],
+      "median": 4.0,
+      "near_median": 3,
+      "spread": 1.0,
+      "dimensions": {
+        "clarity": [
+          2,
+          4,
+          3,
+          4
+        ],
+        "hierarchy": [
+          4,
+          3,
+          3,
+          3
+        ],
+        "accessibility": [
+          2,
+          5,
+          4,
+          4
+        ],
+        "navigation": [
+          "na",
+          5,
+          5,
+          5
+        ],
+        "interaction": [
+          5,
+          5,
+          5,
+          5
+        ]
+      },
+      "agreement": 0.7,
+      "within_bounds": true,
+      "expected_not_assessed_ok": true,
+      "validated": [
+        true,
+        true,
+        true,
+        false
+      ],
+      "cost_usd": 0.0209,
+      "factors": [
+        {
+          "clarity": [
+            "errors: Password requirements only shown after error, not before input.",
+            "minor: Optional label is visually subtle and may be overlooked.",
+            "+: Field labels are persistent and clear."
+          ],
+          "hierarchy": [
+            "+: Primary action button is visually prominent.",
+            "minor: Password error message and red outline could be more visually distinct."
+          ],
+          "accessibility": [
+            "errors: Uncertain if labels and errors are programmatically associated for assistive tech."
+          ],
+          "navigation": [],
+          "interaction": [
+            "+: Input fields and buttons have clear affordances and feedback."
+          ]
+        },
+        {
+          "clarity": [
+            "minor: Password error message is clear but could be more specific.",
+            "minor: Optional label is less visually distinct and may be overlooked."
+          ],
+          "hierarchy": [
+            "friction: Secondary sign-in link is small and less prominent than primary action."
+          ],
+          "accessibility": [
+            "+: Text and controls have sufficient contrast and readable font size."
+          ],
+          "navigation": [
+            "+: Step indicator clearly shows current progress in the flow."
+          ],
+          "interaction": [
+            "+: Input fields have clear focus and error states."
+          ]
+        },
+        {
+          "clarity": [
+            "friction: Password requirements only shown after error, not before input"
+          ],
+          "hierarchy": [
+            "friction: Minimal spacing between input groups reduces visual grouping clarity"
+          ],
+          "accessibility": [
+            "minor: Red error text may have insufficient contrast on white background"
+          ],
+          "navigation": [
+            "+: Step indicator clearly shows progress in account creation"
+          ],
+          "interaction": [
+            "+: Clickable buttons and links have clear affordances"
+          ]
+        },
+        {
+          "clarity": [
+            "+: Persistent labels above inputs clearly identify fields.",
+            "minor: Error message for password is small and may be overlooked.",
+            "+: Optional field is labeled to reduce user effort."
+          ],
+          "hierarchy": [
+            "friction: Error message and step indicator have low visual prominence.",
+            "+: Primary action button stands out with strong color."
+          ],
+          "accessibility": [
+            "minor: Error state colors may not meet contrast standards for all users.",
+            "+: Interactive elements appear distinct and clickable."
+          ],
+          "navigation": [
+            "+: Step indicator and back button provide navigation context."
+          ],
+          "interaction": [
+            "+: Error feedback is provided immediately on the password field.",
+            "+: Primary button clearly indicates the main action."
+          ]
+        }
+      ]
+    },
+    {
+      "screen": "dashboard",
+      "overall": [
+        4.0,
+        3.5,
+        4.0,
+        4.0
+      ],
+      "median": 4.0,
+      "near_median": 4,
+      "spread": 0.5,
+      "dimensions": {
+        "clarity": [
+          3,
+          3,
+          3,
+          4
+        ],
+        "hierarchy": [
+          3,
+          3,
+          3,
+          3
+        ],
+        "accessibility": [
+          3,
+          2,
+          3,
+          2
+        ],
+        "navigation": [
+          5,
+          5,
+          5,
+          5
+        ],
+        "interaction": [
+          5,
+          5,
+          5,
+          5
+        ]
+      },
+      "agreement": 0.85,
+      "within_bounds": true,
+      "expected_not_assessed_ok": true,
+      "validated": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "cost_usd": 0.0202,
+      "factors": [
+        {
+          "clarity": [
+            "friction: Buttons have identical style, obscuring primary action",
+            "friction: Color meaning in chart and status dots unclear without labels"
+          ],
+          "hierarchy": [
+            "friction: All action buttons have equal prominence, weakening hierarchy",
+            "friction: Related controls and data lack clear grouping"
+          ],
+          "accessibility": [
+            "friction: Low contrast on small colored percentage text",
+            "minor: Color-only status indicators may exclude colorblind users"
+          ],
+          "navigation": [
+            "+: Sidebar menu and breadcrumb clearly indicate location"
+          ],
+          "interaction": [
+            "+: Buttons have clear affordance and are visibly clickable"
+          ]
+        },
+        {
+          "clarity": [
+            "friction: Chart lacks textual legend or summary for color coding",
+            "friction: Status indicators use color only without labels"
+          ],
+          "hierarchy": [
+            "friction: All action buttons have equal prominence, weakening hierarchy",
+            "friction: Spacing does not clearly group related controls and data"
+          ],
+          "accessibility": [
+            "errors: Status colors and chart colors rely on color alone, excluding some users",
+            "minor: Some text and indicators may have insufficient contrast"
+          ],
+          "navigation": [
+            "+: Sidebar menu and breadcrumb provide clear navigation context"
+          ],
+          "interaction": [
+            "+: Buttons have clear affordances and are visibly clickable"
+          ]
+        },
+        {
+          "clarity": [
+            "friction: Buttons labeled with clear text but equal prominence causes mild confusion."
+          ],
+          "hierarchy": [
+            "friction: All top buttons have equal visual weight, weakening primary action prominence.",
+            "friction: Summary metrics and controls lack clear grouping, reducing structure clarity."
+          ],
+          "accessibility": [
+            "friction: Secondary text uses low contrast colors, reducing readability.",
+            "friction: Chart relies on color alone without textual alternatives."
+          ],
+          "navigation": [
+            "+: Sidebar menu clearly indicates current page with highlight."
+          ],
+          "interaction": [
+            "+: Buttons have clear labels and appear clickable."
+          ]
+        },
+        {
+          "clarity": [
+            "minor: Some button labels could be clearer with icons or tooltips",
+            "+: Breadcrumb and sidebar menu clearly indicate location"
+          ],
+          "hierarchy": [
+            "friction: All action buttons have equal prominence, weakening hierarchy",
+            "friction: Lack of clear grouping between buttons, metrics, chart, and table",
+            "+: Sidebar menu visually separates navigation from content"
+          ],
+          "accessibility": [
+            "errors: Color-coded chart and status dots lack textual labels or legends",
+            "minor: Some small colored text may have insufficient contrast",
+            "+: Main text and controls have generally good contrast"
+          ],
+          "navigation": [
+            "+: Sidebar menu and breadcrumb provide clear navigation cues"
+          ],
+          "interaction": [
+            "+: Buttons have clear affordances and consistent styling"
+          ]
+        }
+      ]
+    },
+    {
+      "screen": "delete_dialog",
+      "overall": [
+        3.5,
+        3.0,
+        3.5,
+        3.0
+      ],
+      "median": 3.25,
+      "near_median": 4,
+      "spread": 0.5,
+      "dimensions": {
+        "clarity": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "hierarchy": [
+          5,
+          3,
+          4,
+          3
+        ],
+        "accessibility": [
+          5,
+          5,
+          5,
+          5
+        ],
+        "navigation": [
+          "na",
+          "na",
+          "na",
+          "na"
+        ],
+        "interaction": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "agreement": 0.9,
+      "within_bounds": true,
+      "expected_not_assessed_ok": true,
+      "validated": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "cost_usd": 0.0167,
+      "factors": [
+        {
+          "clarity": [
+            "errors: Ambiguous 'Yes' and 'No' button labels in confirmation dialog",
+            "friction: Unclear consequence description in dialog text"
+          ],
+          "hierarchy": [
+            "+: Dialog visually stands out on greyed background with clear heading and buttons"
+          ],
+          "accessibility": [
+            "+: Text and buttons have sufficient contrast against background"
+          ],
+          "navigation": [],
+          "interaction": [
+            "errors: Ambiguous button labels risk user errors in confirmation",
+            "minor: Modal interruption may be unnecessary for reversible actions"
+          ]
+        },
+        {
+          "clarity": [
+            "errors: Ambiguous 'No' and 'Yes' button labels in confirmation dialog"
+          ],
+          "hierarchy": [
+            "friction: Primary and secondary buttons styled identically, weakening visual hierarchy"
+          ],
+          "accessibility": [
+            "+: Text and buttons have sufficient contrast against background"
+          ],
+          "navigation": [],
+          "interaction": [
+            "errors: Ambiguous confirmation buttons risk user errors",
+            "minor: Modal interruption may disrupt user flow unnecessarily"
+          ]
+        },
+        {
+          "clarity": [
+            "errors: Ambiguous 'Yes' and 'No' button labels in confirmation dialog",
+            "friction: Insufficient explanation of action's consequences in dialog message"
+          ],
+          "hierarchy": [
+            "minor: Primary and secondary buttons have identical styling, reducing visual hierarchy"
+          ],
+          "accessibility": [
+            "+: Text contrast and font size appear sufficient for readability"
+          ],
+          "navigation": [],
+          "interaction": [
+            "minor: Modal interrupts flow for confirmation that may be unnecessary",
+            "errors: Ambiguous button labels increase risk of user errors"
+          ]
+        },
+        {
+          "clarity": [
+            "errors: Ambiguous 'No' and 'Yes' button labels in confirmation dialog"
+          ],
+          "hierarchy": [
+            "friction: Primary and secondary buttons styled identically, reducing visual hierarchy"
+          ],
+          "accessibility": [
+            "+: Text and buttons have sufficient contrast and readable size"
+          ],
+          "navigation": [],
+          "interaction": [
+            "errors: Generic confirmation with ambiguous buttons risks user errors"
+          ]
+        }
+      ]
+    },
+    {
+      "screen": "weak_signup",
+      "overall": [
+        2.5,
+        3.0,
+        2.5,
+        2.5
+      ],
+      "median": 2.5,
+      "near_median": 4,
+      "spread": 0.5,
+      "dimensions": {
+        "clarity": [
+          2,
+          3,
+          2,
+          2
+        ],
+        "hierarchy": [
+          3,
+          3,
+          3,
+          3
+        ],
+        "accessibility": [
+          2,
+          3,
+          3,
+          2
+        ],
+        "navigation": [
+          "na",
+          "na",
+          "na",
+          "na"
+        ],
+        "interaction": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "agreement": 0.85,
+      "within_bounds": true,
+      "expected_not_assessed_ok": true,
+      "validated": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "cost_usd": 0.018,
+      "factors": [
+        {
+          "clarity": [
+            "errors: Placeholder-only labels on all input fields"
+          ],
+          "hierarchy": [
+            "friction: Disabled primary button with low contrast and many equally sized input fields"
+          ],
+          "accessibility": [
+            "errors: Error message not clearly associated with input field"
+          ],
+          "navigation": [],
+          "interaction": [
+            "errors: Vague error message and disabled primary button reduce interaction clarity"
+          ]
+        },
+        {
+          "clarity": [
+            "friction: Input fields use placeholder-only labels that disappear on typing.",
+            "friction: Instruction text is low contrast and hard to read."
+          ],
+          "hierarchy": [
+            "friction: Primary action button is disabled and visually subdued.",
+            "minor: Related fields are not clearly grouped, causing scanning friction."
+          ],
+          "accessibility": [
+            "friction: Instruction text contrast is low, reducing readability."
+          ],
+          "navigation": [],
+          "interaction": [
+            "errors: Generic error message 'Invalid input' lacks specificity and linkage to fields.",
+            "minor: Disabled primary button may confuse users about how to proceed."
+          ]
+        },
+        {
+          "clarity": [
+            "errors: Placeholder-only labels cause confusion about input requirements",
+            "friction: Instruction text is low contrast and hard to read"
+          ],
+          "hierarchy": [
+            "friction: Two fields side by side create slight clutter",
+            "+: Primary action button is visually distinct but disabled"
+          ],
+          "accessibility": [
+            "friction: Low contrast instruction text and disabled button reduce readability"
+          ],
+          "navigation": [],
+          "interaction": [
+            "errors: Vague error message below password field lacks clarity"
+          ]
+        },
+        {
+          "clarity": [
+            "errors: Placeholder-only labels cause ambiguity about input requirements.",
+            "errors: Vague error message not clearly linked to input field."
+          ],
+          "hierarchy": [
+            "friction: Disabled primary button lacks visual prominence.",
+            "minor: Form fields have uniform spacing with limited grouping cues."
+          ],
+          "accessibility": [
+            "errors: Placeholder-only labels reduce accessibility and clarity."
+          ],
+          "navigation": [],
+          "interaction": [
+            "errors: Error message is vague and not clearly associated with input.",
+            "minor: Disabled button may confuse users about readiness to proceed."
+          ]
+        }
+      ]
+    }
+  ]
+}

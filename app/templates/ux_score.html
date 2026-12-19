@@ -1,0 +1,68 @@
+{% extends "_page.html" %}
+{% block title %}How the UX Score works{% endblock %}
+{% block content %}
+<h1>How the UX Score works</h1>
+<p class="lede">{{ disclaimer }}</p>
+
+<h2>What is scored</h2>
+<p>Every screenshot review is rated on five areas with a fixed rubric (version {{ version }}).
+The rubric is written from the Copilot's UX knowledge base. The units each area draws on are
+listed below.</p>
+<table>
+  <thead><tr><th>Area</th><th>What the AI looks at</th><th>Knowledge units</th></tr></thead>
+  <tbody>
+  {% for d in dimensions %}
+    <tr><td><strong>{{ d.label }}</strong></td><td>{{ d.looks_at }}.</td><td><code>{{ d.kb | join(", ") }}</code></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>The scale</h2>
+<p>The AI doesn't choose the numbers. It lists what it can see in each area and rates every
+problem by its effect on a first-time user. The worst problem sets the area's score.</p>
+<table>
+  <thead><tr><th>Score</th><th>Worst problem found</th><th>Typical examples</th></tr></thead>
+  <tbody>
+  <tr><td>5</td><td>{{ anchors[0][1] }}</td><td>None</td></tr>
+  {% for sev, value, text, examples in severities %}<tr><td>{{ value }}</td><td>{{ text }}</td><td>{{ examples }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+
+<h2>How the number is calculated</h2>
+<ul>
+  <li>Each area lists 1 to 3 visible things: strengths (+) and problems (−). Each problem is
+    labelled with its severity, so you can see which one set the score. Strengths explain a
+    score but never cancel a problem. A problem the AI words as uncertain ("may be hard to
+    read") counts as minor at most, so a guess can't pull a score down.</li>
+  <li>When the screenshot doesn't show enough to judge an area, the area is marked <em>not
+    assessed</em> and the reason is given. A single dialog has no navigation to judge, for
+    example. Keyboard and screen-reader access can never be judged from a picture, so they are
+    never scored.</li>
+  <li>The overall score is the average of the assessed areas, rounded to the nearest half
+    star. The average is calculated by the app, not by the AI. With fewer than {{ min_assessed }}
+    assessed areas there is no overall score.</li>
+  <li>The overall score is labelled
+    {% for floor, name in bands %}<strong>{{ name }}</strong>{% if floor %} from {{ floor }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.</li>
+</ul>
+
+<h2>Checks for consistency</h2>
+<ul>
+  <li>The rating runs with randomness turned off (temperature 0) to keep results as repeatable as
+    possible.</li>
+  <li>Rating each problem against fixed examples is more repeatable than picking a number
+    for the whole screen, and the score can always be traced to the problem behind it.</li>
+  <li>An area with a high-priority visible problem in the review can't score 4 or 5. A conflict
+    sends the review back to be rewritten.</li>
+  <li>A separate check confirms that every listed factor is actually visible in the screenshot.</li>
+  <li>If the review can't be fully verified, no score is shown.</li>
+</ul>
+
+<h2>Limits</h2>
+<p>The score is a heuristic judgement by an AI model of one static image. It has not been
+validated against usability testing. It can't see behaviour, real content, performance or
+users. Reviewing the same screenshot twice can give scores up to about half a star apart, because
+borderline problems aren't always rated the same way. In our tests the order of better and
+worse screens stayed the same. Treat a difference of half a star as noise. Use the score to
+compare versions of the same screen and to decide what to fix first.
+Measure real usability with real users.</p>
+{% endblock %}

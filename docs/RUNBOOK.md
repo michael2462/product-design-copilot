@@ -90,6 +90,20 @@ Fill in:
 Every other setting (chat model, timeouts, research engine, source allowlist, rate
 limits) is optional and documented with its default in `.env.example`.
 
+**Accounts (optional).** Sign-in, saved conversations and the admin dashboard need
+`DATABASE_URL`, `SECRET_KEY`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Locally,
+also set `APP_BASE_URL=http://localhost:5000` and `SESSION_COOKIE_SECURE=false`.
+Without them the app runs guest-only. See [ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md).
+A throwaway local Postgres works too:
+
+```powershell
+docker run -d --name pdc-pg -e POSTGRES_PASSWORD=pdc -p 127.0.0.1:55432:5432 postgres:17-alpine
+# DATABASE_URL=postgresql://postgres:pdc@127.0.0.1:55432/postgres
+```
+
+The database tests run only when `TEST_DATABASE_URL` points at an empty database:
+`$env:TEST_DATABASE_URL="postgresql://postgres:pdc@127.0.0.1:55432/postgres"`.
+
 Verify the key is loaded without printing it:
 
 ```powershell

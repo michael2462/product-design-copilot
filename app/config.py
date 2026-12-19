@@ -129,3 +129,78 @@ def email_enabled():
 def trust_proxy_headers():
     """Behind a reverse proxy (Vercel, Render...): take the client IP from X-Forwarded-For."""
     return env_bool("TRUST_PROXY_HEADERS", False)
+
+
+# ---- Accounts, conversations, analytics (docs/ACCOUNTS.md) ------------------ #
+# Everything here is optional: without DATABASE_URL the app runs exactly as the
+# guest-only demo did (no sign-in, no history, global caps in Qdrant).
+
+def database_url():
+    """Postgres connection string (Neon in production). Empty = accounts off."""
+    return env_str("DATABASE_URL")
+
+
+def secret_key():
+    """Signs the session cookie. Required whenever accounts are on."""
+    return env_str("SECRET_KEY")
+
+
+def google_oauth():
+    """(client_id, client_secret) of the Google OAuth client, or ("", "")."""
+    return env_str("GOOGLE_CLIENT_ID"), env_str("GOOGLE_CLIENT_SECRET")
+
+
+def accounts_enabled():
+    client_id, client_secret = google_oauth()
+    return bool(database_url() and secret_key() and client_id and client_secret)
+
+
+def app_base_url():
+    """Public origin, e.g. https://copilot.michaelsheinberg.com. The OAuth redirect URI
+    is built from it, so it must match what is registered with Google exactly. Empty:
+    derived from the request (fine locally)."""
+    return env_str("APP_BASE_URL").rstrip("/")
+
+
+def admin_emails():
+    """Verified Google emails with access to /admin (comma-separated)."""
+    return {e.strip().lower() for e in env_str("ADMIN_EMAILS").split(",") if e.strip()}
+
+
+def session_cookie_secure():
+    """Secure cookies need HTTPS; set SESSION_COOKIE_SECURE=false for http://localhost."""
+    return env_bool("SESSION_COOKIE_SECURE", True)
+
+
+SESSION_DAYS = 30
+
+# Daily allowances per visitor (guests: per IP, keyed by a salted hash that rotates
+# daily) and per signed-in user. Reviews and follow-ups both count as reviews; the
+# screenshot allowance is part of the review allowance.
+QUOTA_DEFAULTS = {"GUEST_REVIEWS": 2, "GUEST_SCREENSHOTS": 1,
+                  "USER_REVIEWS": 8, "USER_SCREENSHOTS": 4}
+
+
+def quota(name):
+    return env_int(f"QUOTA_{name}", QUOTA_DEFAULTS[name])
+
+
+RETENTION_DEFAULTS = {"CONVERSATION": 180, "EVENT": 180, "QUESTION_SAMPLE": 90}
+
+
+def retention_days(name):
+    return env_int(f"RETENTION_{name}_DAYS", RETENTION_DEFAULTS[name], minimum=1)
+
+
+def cron_secret():
+    """Vercel sends it as "Authorization: Bearer <CRON_SECRET>" to cron paths."""
+    return env_str("CRON_SECRET")
+
+
+def monthly_ai_budget_usd():
+    """The OpenAI project's hard limit, shown on the admin dashboard (not enforced here)."""
+    return env_float("MONTHLY_AI_BUDGET_USD", 5.0)
+
+
+MAX_TITLE_CHARS = 80
+MAX_HISTORY_TURNS = 3       # recent question/answer pairs sent with a follow-up

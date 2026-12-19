@@ -60,8 +60,14 @@ recommendation, so the designer can see how others solved the same problem.
 Docker: Qdrant + the API under gunicorn (n8n and the cloud services stay outside)
 ```
 
-Every arrow is HTTP. There is no shared database and no message queue: each part can
-be started, stopped and demonstrated on its own.
+Every arrow is HTTP. There is no message queue: each part can be started, stopped and
+demonstrated on its own.
+
+**Accounts (optional, section 13).** With `DATABASE_URL` and a Google OAuth client
+set, the API also uses one Postgres database (Neon) for users, conversations and usage
+events, and offers Google sign-in, saved conversations with follow-up questions,
+per-visitor daily limits and a private admin dashboard. Without them it runs as the
+guest-only demo.
 
 The code is split by responsibility:
 
@@ -74,6 +80,8 @@ The code is split by responsibility:
 | `app/security.py` | the public-URL (SSRF) check and the rate limiter |
 | `app/observability.py` | request IDs, structured logs, per-request token and cost accounting |
 | `app/api.py` | the HTTP layer only |
+| `app/accounts.py`, `app/store.py`, `app/conversations.py` | sign-in, conversation and admin routes; all SQL; follow-up history and titles ([ACCOUNTS.md](ACCOUNTS.md)) |
+| `app/graph/score.py` | the UX Score rubric, schema and calculation ([UX_SCORE.md](UX_SCORE.md)) |
 
 ---
 
@@ -447,3 +455,21 @@ The pattern throughout: **degrade, explain, and keep whatever already worked.**
 Deliberately **not** added: a second vector store, a reranking model, BM25, more
 agents, or a queue. Each was either measured and found not to help, or solves a
 problem this system does not have.
+
+---
+
+## 13. Accounts, conversations and the UX Score
+
+Added on branch `product-accounts`. Details: [ACCOUNTS.md](ACCOUNTS.md),
+[UX_SCORE.md](UX_SCORE.md), setup: [ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md).
+
+| Decision | Choice | Why |
+|---|---|---|
+| Sign-in | Google OIDC, server-side redirect with Authlib (state, nonce, PKCE) | No JavaScript SDK, so the strict CSP stays unchanged. The session cookie holds only a user id. |
+| Database | Neon Postgres (free), plain SQL, no ORM | Transactions and aggregates for quotas and the dashboard. Branches separate preview from production. Portable to any Postgres. |
+| Follow-ups | Same LangGraph graph, with `history` built on the server | One pipeline. Verification sees the conversation. Single-turn prompts are unchanged. |
+| Screenshots | Never stored; a neutral screen description is kept instead | Privacy. Follow-ups ask the user to re-attach the image for visual detail. |
+| UX Score | Part of the existing review call; the model classifies problems, code derives scores | No extra cost. Repeatable and traceable; measured in `eval/score_eval.py`. |
+| Usage limits | One `events` table for quotas, global caps and metrics, checked under an advisory lock | One source of truth; safe across workers and instances. |
+| Admin | `/admin`, 404 to non-admins, question text only with opt-in consent | Simple and actionable; privacy by default. |
+

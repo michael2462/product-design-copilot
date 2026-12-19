@@ -36,18 +36,30 @@ Design rules:
   MAX_IMAGE_BYTES; only that route accepts a body above MAX_BODY_BYTES. The image is
   passed to the model and dropped with the request: never logged, cached or returned.
   DAILY_LIMIT_REVIEW_IMAGE caps screenshot reviews separately from text reviews.
-* create_app(review_runner=..., research_runner=..., usage_budget=...) is the test seam.
+* Accounts (app/accounts.py), when DATABASE_URL, SECRET_KEY and the Google OAuth
+  client are set: sign-in, saved conversations with follow-ups, per-visitor daily
+  quotas, usage events for the admin dashboard, retention. Without a database the
+  app runs as the guest-only demo did. With one, the global daily caps and the
+  quotas are counted in Postgres (app/store.py) instead of Qdrant.
+* Cross-site requests: a state-changing request whose Origin header names another
+  site is refused (403), on top of the SameSite=Lax session cookie.
+* create_app(review_runner=..., research_runner=..., usage_budget=..., store=...,
+  auth_provider=...) is the test seam.
 """
 
 from __future__ import annotations
 
+from datetime import timedelta
+import hashlib
+import hmac
 import os
 import threading
 import time
+from types import SimpleNamespace
 
 import httpx
 from dotenv import load_dotenv
-from flask import Flask, g, jsonify, render_template, request
+from flask import Flask, g, jsonify, render_template, request, session
 
 from app import config
 from app.observability import end_request, log, new_request
@@ -98,10 +110,12 @@ class Services:
 SERVICES = Services()
 
 
-def run_review(query, image=None):
-    """Run one UX review through the LangGraph workflow; returns the final state."""
+def run_review(query, image=None, history=None):
+    """Run one UX review through the LangGraph workflow; returns the final state.
+
+    history: the conversation so far, for a follow-up (app/conversations.py)."""
     from app.graph.product_design_graph import initial_state
-    return SERVICES.get().graph.invoke(initial_state(query, image))
+    return SERVICES.get().graph.invoke(initial_state(query, image, history))
 
 
 def review_response(state):
@@ -111,8 +125,16 @@ def review_response(state):
         answer                  the review as plain text with inline [K#] citations, or None
         review                  the same review, structured (added): summary, based_on,
                                 sections[title, points[heading, basis, priority, body,
-                                more, citations]]. None unless completed. basis is
-                                "observed" (seen in the screenshot), "reported" or "assumed"
+                                more, citations (, dimension)]]. None unless completed.
+                                basis is "observed" (seen in the screenshot), "reported",
+                                "context" (from the earlier review, follow-ups only) or
+                                "assumed"
+        score                   the UX Score of a first screenshot review (added), else
+                                None: rubric_version, overall (half stars or None), band,
+                                assessed, dimensions[id, label, status, score, confidence,
+                                factors[effect, text], note], withheld_reason. Withheld
+                                (no overall, no dimensions) when the review could not be
+                                fully verified. See app/graph/score.py
         message                 the scope message when rejected, else None
         clarification_question  the follow-up question, or None
         sources                 retrieved units, metadata only - never their text.
@@ -129,7 +151,7 @@ def review_response(state):
     from app.graph.product_design_graph import cited_labels
 
     result = {
-        "status": "completed", "answer": None, "review": None, "message": None,
+        "status": "completed", "answer": None, "review": None, "score": None, "message": None,
         "clarification_question": None, "sources": [], "generation_attempts": 0,
         "metadata": {
             "detected_platform": state.get("detected_platform"),
@@ -148,7 +170,19 @@ def review_response(state):
                       clarification_question=state["clarification_question"])
     else:
         cited = cited_labels(state["answer"])
-        result.update(answer=state["answer"], review=state.get("review"),
+        answer, review, score = state["answer"], state.get("review"), None
+        if review:
+            review = {k: v for k, v in review.items() if k not in ("assessment", "screen_description")}
+            score = (state.get("review") or {}).get("assessment")
+            if score is not None and not state.get("validated"):
+                # Honest over complete: an unverified review gets no score at all.
+                from app.graph.review_format import render_text
+                from app.graph.score import withheld
+                from app.rag.prompts import VALIDATION_WARNING
+                score = withheld("This review could not be fully verified, so it gets no score.")
+                answer = (render_text(review, state["retrieved_knowledge"])
+                          + "\n\n" + VALIDATION_WARNING)
+        result.update(answer=answer, review=review, score=score,
                       generation_attempts=state["retry_count"],
                       sources=[{**{field: unit.get(field) for field in (
                           "label", "title", "category", "evidence_level", "source", "source_url")},
@@ -295,11 +329,50 @@ SECURITY_HEADERS = {
 }
 
 
-def create_app(review_runner=None, research_runner=None, usage_budget=None):
+LIMIT_MESSAGES = {
+    "global_reviews": "The public demo has reached today's usage limit. Please try again tomorrow.",
+    "global_screenshots": ("Today's screenshot reviews on the public demo are used up. "
+                           "Text questions still work, or try again tomorrow."),
+    "global_research": "The public demo has reached today's usage limit. Please try again tomorrow.",
+}
+
+
+def limit_message(reason, actor, accounts_on):
+    """User-facing text for a refused request (see Store.admit for the reasons)."""
+    if reason in LIMIT_MESSAGES:
+        return LIMIT_MESSAGES[reason]
+    reviews, screenshots = (config.quota("USER_REVIEWS"), config.quota("USER_SCREENSHOTS"))
+    if actor == "user":
+        if reason == "personal_screenshots":
+            return (f"You've used today's {screenshots} screenshot reviews. Text questions still "
+                    "work; screenshots reset at midnight UTC.")
+        return f"You've used today's {reviews} reviews. They reset at midnight UTC."
+    guest_reviews, guest_screens = config.quota("GUEST_REVIEWS"), config.quota("GUEST_SCREENSHOTS")
+    sign_in = (f" Sign in with Google for {reviews} a day, {screenshots} with a screenshot, "
+               "and saved conversations." if accounts_on else " Please try again tomorrow.")
+    if reason == "personal_screenshots":
+        return (f"Guests can review {guest_screens} screenshot a day. Text questions still work."
+                + sign_in)
+    return f"Guests can run {guest_reviews} reviews a day." + sign_in
+
+
+def create_app(review_runner=None, research_runner=None, usage_budget=None, store=None,
+               auth_provider=None):
     """Build the Flask app. Pass fakes for review_runner / research_runner in tests."""
     load_dotenv(config.PROJECT_ROOT / ".env", override=False)
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = config.MAX_BODY_BYTES
+    if store is None and config.database_url():
+        from app.store import Store
+        store = Store(config.database_url())
+    accounts_on = store is not None and (auth_provider is not None or config.accounts_enabled())
+    app.secret_key = config.secret_key() or None
+    if accounts_on and not app.secret_key:
+        raise RuntimeError("SECRET_KEY is required when accounts are enabled.")
+    app.config.update(
+        SESSION_COOKIE_NAME="pdc_session", SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SECURE=config.session_cookie_secure(), SESSION_COOKIE_SAMESITE="Lax",
+        PERMANENT_SESSION_LIFETIME=timedelta(days=config.SESSION_DAYS))
     if config.trust_proxy_headers():
         # One trusted hop: the platform's edge proxy appends the real client address.
         from werkzeug.middleware.proxy_fix import ProxyFix
@@ -314,8 +387,15 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
     def start_request():
         g.metrics, g.metrics_token = new_request(request.headers.get("X-Request-ID"))
         g.started = time.perf_counter()
-        if request.path == "/review":      # the only route that takes an image
-            request.max_content_length = config.MAX_REVIEW_BODY_BYTES
+        if request.path == "/review" or (request.path.startswith("/conversations")
+                                         and request.method == "POST"):
+            request.max_content_length = config.MAX_REVIEW_BODY_BYTES   # may carry an image
+        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            origin = request.headers.get("Origin")
+            allowed = {request.host_url.rstrip("/"), config.app_base_url()}
+            if origin is not None and origin.rstrip("/") not in allowed:
+                log(WARNING, "request.cross_site_refused")
+                return jsonify(error="Cross-site request refused."), 403
 
     @app.after_request
     def finish_request(response):
@@ -343,7 +423,7 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
 
     @app.errorhandler(413)
     def too_large(_exc):
-        if request.path == "/review":
+        if request.path == "/review" or request.path.startswith("/conversations"):
             return jsonify(error="The screenshot is too large. Use an image under "
                                  f"{config.MAX_IMAGE_BYTES // (1024 * 1024)} MB."), 413
         return jsonify(error=f"Request body must be at most {config.MAX_BODY_BYTES} bytes."), 413
@@ -369,10 +449,148 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
         response.headers["Retry-After"] = str(budget.seconds_until_reset())
         return response
 
+    # ---- visitors, usage and quotas -------------------------------------- #
+    def current_user():
+        """The signed-in user (re-read every request), or None for a guest."""
+        if not accounts_on:
+            return None
+        if "user" not in g:
+            g.user = None
+            uid = session.get("uid")
+            if uid:
+                try:
+                    g.user = store.get_user(uid)
+                except Exception as exc:
+                    log(WARNING, "session.user_unavailable", error=type(exc).__name__)
+                if g.user is None:
+                    session.pop("uid", None)
+        return g.user
+
+    def actor():
+        """(kind, key, user_id, (reviews, screenshots) per day) for this visitor.
+
+        A guest's key is a salted hash of their IP that changes every UTC day, so the
+        quota works without storing addresses or tracking anyone across days."""
+        user = current_user()
+        if user is not None:
+            return ("user", f"user:{user['id']}", user["id"],
+                    (config.quota("USER_REVIEWS"), config.quota("USER_SCREENSHOTS")))
+        day = time.strftime("%Y-%m-%d", time.gmtime())
+        salt = (app.secret_key or "pdc-guest").encode()
+        digest = hmac.new(salt, f"{day}:{request.remote_addr}".encode(), hashlib.sha256).hexdigest()
+        return ("guest", f"guest:{digest[:32]}", None,
+                (config.quota("GUEST_REVIEWS"), config.quota("GUEST_SCREENSHOTS")))
+
+    def admit(route, mode):
+        """Check today's allowances and record the request: (event_id, None) or
+        (None, 429 response). route: review | followup | research."""
+        if store is None:      # guest-only demo: global caps in Qdrant, as before
+            limited = None
+            if route == "research":
+                limited = over_daily_budget("VISUAL_RESEARCH")
+            else:
+                if mode == "screenshot":
+                    limited = over_daily_budget("REVIEW_IMAGE", LIMIT_MESSAGES["global_screenshots"])
+                if limited is None:
+                    limited = over_daily_budget("REVIEW")
+            return None, limited
+        kind, key, user_id, personal = actor()
+        caps = {name: config.daily_limit(name) for name in ("REVIEW", "REVIEW_IMAGE", "VISUAL_RESEARCH")}
+        try:
+            event_id, reason = store.admit(actor=kind, actor_key=key, user_id=user_id, route=route,
+                                           mode=mode, caps=caps,
+                                           personal=None if route == "research" else personal)
+        except Exception as exc:
+            # Fail open, as the Qdrant budget did: the OpenAI hard limit still holds.
+            log(WARNING, "usage.unavailable", error=type(exc).__name__)
+            return None, None
+        if reason is None:
+            return event_id, None
+        log(WARNING, "usage.limited", reason=reason, actor=kind)
+        response = jsonify(error=limit_message(reason, kind, accounts_on), limit=reason)
+        response.status_code = 429
+        response.headers["Retry-After"] = str(max(1, int(86400 - time.time() % 86400)))
+        return None, response
+
+    def finish(event_id, outcome, category=None, error=None):
+        if store is None or event_id is None:
+            return
+        metrics = g.metrics
+        try:
+            store.finish_event(event_id, outcome=outcome, category=category, error_type=error,
+                               latency_ms=round((time.perf_counter() - g.started) * 1000),
+                               llm_calls=metrics.llm_calls,
+                               tokens=metrics.prompt_tokens + metrics.completion_tokens,
+                               cost_usd=round(metrics.cost_usd, 6))
+        except Exception as exc:
+            log(WARNING, "usage.record_failed", error=type(exc).__name__)
+
+    def quota_status():
+        """Today's use of this visitor's allowance, for the UI."""
+        if store is None:
+            return None
+        kind, key, _, personal = actor()
+        try:
+            used = store.usage_today(key)
+        except Exception:
+            return None
+        return {"actor": kind,
+                "reviews": {"used": used["my_reviews"], "limit": personal[0]},
+                "screenshots": {"used": used["my_screenshots"], "limit": personal[1]}}
+
+    def record_question(query, result, mode):
+        """Keep the question text only for a signed-in user who opted in."""
+        user = current_user()
+        if user is None or not user["analytics_consent"] or not query:
+            return
+        from app.conversations import category_of
+        try:
+            store.add_question_sample(user["id"], query, category_of(result), mode)
+        except Exception as exc:
+            log(WARNING, "usage.sample_failed", error=type(exc).__name__)
+
+    def parse_review_body(body):
+        """(query, image, None) or (None, None, error response) for a review request."""
+        if not isinstance(body, dict):
+            return None, None, (jsonify(error="Request body must be a valid JSON object."), 400)
+        image = None
+        if body.get("image") is not None:
+            from app.images import parse_image
+            image, reason = parse_image(body["image"])
+            if reason:
+                return None, None, (jsonify(error=reason), 400)
+        if "query" not in body and image is None:
+            return None, None, (jsonify(error="query is required."), 400)
+        if not isinstance(body.get("query", ""), str):
+            return None, None, (jsonify(error="query must be a string."), 400)
+        query = body.get("query", "").strip()
+        if not query and image is None:
+            return None, None, (jsonify(error="query must not be empty."), 400)
+        if len(query) > config.MAX_QUERY_CHARS:
+            return None, None, (jsonify(error=f"query must be at most {config.MAX_QUERY_CHARS} characters."), 400)
+        return query, image, None
+
     # ---- routes ---------------------------------------------------------- #
     @app.get("/")
     def index():
         return render_template("index.html")
+
+    @app.get("/privacy")
+    def privacy():
+        return render_template("privacy.html", accounts_on=accounts_on,
+                               retention={k: config.retention_days(k) for k in config.RETENTION_DEFAULTS})
+
+    @app.get("/ux-score")
+    def ux_score_page():
+        from app.graph import score
+        return render_template("ux_score.html", dimensions=score.DIMENSIONS,
+                               anchors=sorted(score.ANCHORS.items(), reverse=True),
+                               severities=[(sev, value, score.ANCHORS[value],
+                                            score.SEVERITY_EXAMPLES[sev][:1].upper() + score.SEVERITY_EXAMPLES[sev][1:])
+                                           for sev, value in sorted(score.SEVERITY_SCORE.items(),
+                                                                    key=lambda kv: -kv[1])],
+                               bands=score.BANDS, min_assessed=score.MIN_ASSESSED,
+                               disclaimer=score.DISCLAIMER, version=score.RUBRIC_VERSION)
 
     @app.get("/health")
     def health():
@@ -393,7 +611,13 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
         except Exception as exc:
             log(WARNING, "ready.qdrant_unavailable", error=type(exc).__name__)
             checks["qdrant"] = False
-        ok = checks["openai_key"] and checks["qdrant"]
+        if store is not None:
+            try:
+                checks["database"] = store.ping()
+            except Exception as exc:
+                log(WARNING, "ready.database_unavailable", error=type(exc).__name__)
+                checks["database"] = False
+        ok = checks["openai_key"] and checks["qdrant"] and checks.get("database", True)
         return jsonify(status="ready" if ok else "not_ready", checks=checks), 200 if ok else 503
 
     @app.get("/email-status")
@@ -411,31 +635,13 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
 
     @app.post("/review")
     def review():
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict):
-            return jsonify(error="Request body must be a valid JSON object."), 400
-        image = None
-        if body.get("image") is not None:
-            from app.images import parse_image
-            image, reason = parse_image(body["image"])
-            if reason:
-                return jsonify(error=reason), 400
-        if "query" not in body and image is None:
-            return jsonify(error="query is required."), 400
-        if not isinstance(body.get("query", ""), str):
-            return jsonify(error="query must be a string."), 400
-        query = body.get("query", "").strip()
-        if not query and image is None:
-            return jsonify(error="query must not be empty."), 400
-        if len(query) > config.MAX_QUERY_CHARS:
-            return jsonify(error=f"query must be at most {config.MAX_QUERY_CHARS} characters."), 400
+        query, image, error = parse_review_body(request.get_json(silent=True))
+        if error is not None:
+            return error
         limited = rate_limited("REVIEW", 20)
-        if limited is None and image is not None:
-            limited = over_daily_budget(
-                "REVIEW_IMAGE", "Today's screenshot reviews on the public demo are used up. "
-                                "Text questions still work, or try again tomorrow.")
+        event_id = None
         if limited is None:
-            limited = over_daily_budget("REVIEW")
+            event_id, limited = admit("review", "screenshot" if image is not None else "text")
         if limited is not None:
             return limited
         if image is not None:
@@ -444,11 +650,15 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
             state = runner(query, image.data_url) if image is not None else runner(query)
             result = review_response(state)
         except Exception as exc:
+            finish(event_id, "error", error=type(exc).__name__)
             log(ERROR, "review.failed", error=type(exc).__name__,
                 upstream_status=getattr(exc, "status_code", None),
                 upstream_code=getattr(exc, "code", None) if isinstance(getattr(exc, "code", None), str) else None)
             status, message = failure_response(exc, "Unable to complete the review. Please try again.")
             return jsonify(error=message), status
+        from app.conversations import category_of
+        finish(event_id, result["status"], category=category_of(result))
+        record_question(query, result, "screenshot" if image is not None else "text")
         g.log_fields = {**getattr(g, "log_fields", {}), "outcome": result["status"],
                         "attempts": result["generation_attempts"],
                         "validated": result["metadata"]["validated"]}
@@ -472,18 +682,37 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
         payload, error = visual_research_payload(body)
         if error:
             return jsonify(error=error), 400
-        limited = over_daily_budget("VISUAL_RESEARCH")
+        event_id, limited = admit("research", "text")
         if limited is not None:
             return limited
         try:
             result, status = research(payload)
         except Exception as exc:
+            finish(event_id, "error", error=type(exc).__name__)
             log(ERROR, "visual_research.failed", error=type(exc).__name__)
             status, message = failure_response(exc, "Unable to complete the visual research. Please try again.")
             return jsonify(error=message), status
+        finish(event_id, "error" if status >= 400 else (result.get("status") or "completed"),
+               error=f"http_{status}" if status >= 400 else None)
         g.log_fields = {"outcome": result.get("status"), "examples": len(result.get("examples") or []),
                         "engine": research_engine() if research_runner is None else "injected"}
         return jsonify(result), status
+
+    if store is not None:
+        from app import accounts
+        provider = auth_provider
+        if provider is None and accounts_on:
+            provider = accounts.GoogleProvider(app)
+        accounts.register(app, SimpleNamespace(
+            store=store, accounts_on=accounts_on, auth_provider=provider, runner=runner,
+            research=research, admit=admit, finish=finish, rate_limited=rate_limited,
+            current_user=current_user, quota_status=quota_status, record_question=record_question,
+            parse_review_body=parse_review_body, review_response=review_response,
+            failure_response=failure_response, validate_research=visual_research_payload))
+    else:
+        @app.get("/me")
+        def me_without_accounts():
+            return jsonify(accounts_enabled=False, user=None, quota=None, limits=None)
 
     return app
 

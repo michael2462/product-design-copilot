@@ -2,9 +2,13 @@
 
 Run manually: python -m app.graph.product_design_graph "Your UX question"
 
-Flask calls build_graph(...).invoke(initial_state(query, image)) and gets a finished
-state back; everything below decides what happens in between. image is an optional
-screenshot (a validated data URL, see app/images.py); every model call then receives it.
+Flask calls build_graph(...).invoke(initial_state(query, image, history)) and gets a
+finished state back; everything below decides what happens in between. image is an
+optional screenshot (a validated data URL, see app/images.py); every model call then
+receives it. history is the conversation so far (app/conversations.py), set for a
+follow-up question: triage, generation and verification then see it, and generation
+answers in 1-3 points. The first review of a screenshot also gets the UX Score
+(app/graph/score.py) and a screen description, in the same generation call.
 
     START
       |
@@ -59,9 +63,11 @@ from app.graph.retrieval_metadata import detect_metadata
 from app.observability import timed_node
 from app.rag import llm
 from app.graph.review_format import normalize_review, render_text, structure_problems
-from app.rag.prompts import (DEFAULT_CLARIFICATION, REVIEW_PROMPT, SCOPE_MESSAGE,
+from app.graph.review_format import MAX_FOLLOWUP_POINTS, MAX_TOTAL_POINTS
+from app.rag.prompts import (DEFAULT_CLARIFICATION, SCOPE_MESSAGE, TRIAGE_FOLLOWUP,
                              TRIAGE_PROMPT, TRIAGE_SCHEMA, VALIDATION_WARNING, VERIFY_CHECKS,
-                             VERIFY_PROMPT, VERIFY_SCHEMA, review_schema)
+                             VERIFY_FOLLOWUP, VERIFY_PROMPT, VERIFY_SCHEMA, VERIFY_SCORE,
+                             review_schema, review_system)
 from app.rag.retrieval import retrieve
 
 MAX_ATTEMPTS = config.MAX_ATTEMPTS
@@ -90,6 +96,9 @@ class ReviewState(TypedDict):
                                 a screenshot was sent)
     image                       the screenshot as a data URL, or None. Held in memory for
                                 this request only; never logged, cached or returned
+    history                     the conversation so far for a follow-up, else None
+                                (app/conversations.py build_history)
+    scoring                     first review of a screenshot: add the UX Score
     input_allowed               did triage let it through (scope guardrail)
     input_guardrail_reason      why it was allowed or rejected
     context_sufficient          enough context to review without asking back
@@ -112,6 +121,8 @@ class ReviewState(TypedDict):
     """
     user_query: str
     image: str | None
+    history: dict | None
+    scoring: bool
     input_allowed: bool
     input_guardrail_reason: str
     context_sufficient: bool
@@ -133,7 +144,7 @@ class ReviewState(TypedDict):
     best_score: int
 
 
-def initial_state(query: str, image: str | None = None) -> ReviewState:
+def initial_state(query: str, image: str | None = None, history: dict | None = None) -> ReviewState:
     """A fully populated starting state (TypedDict access assumes every key exists).
 
     With a screenshot the question may be empty: a general review is then requested."""
@@ -141,6 +152,7 @@ def initial_state(query: str, image: str | None = None) -> ReviewState:
         raise ValueError("A nonempty UX question is required")
     return {
         "user_query": query.strip() or config.DEFAULT_IMAGE_QUERY, "image": image or None,
+        "history": history or None, "scoring": bool(image) and not history,
         "input_allowed": False, "input_guardrail_reason": "",
         "context_sufficient": False, "clarification_question": "", "search_query": "",
         **detect_metadata(""),
@@ -219,11 +231,12 @@ def build_graph(client, qdrant):
             return {**hints, "input_allowed": False, "input_guardrail_reason":
                     "Explicit role/instruction override." if _OVERRIDE.match(query)
                     else "Investment recommendation outside UX scope."}
+        data = {"question": query, "screenshot_attached": bool(state["image"])}
+        if state["history"]:
+            data["conversation"] = state["history"]
         decision = llm.structured(client, name="triage", schema=TRIAGE_SCHEMA,
-                                  system=TRIAGE_PROMPT,
-                                  data={"question": query,
-                                        "screenshot_attached": bool(state["image"])},
-                                  images=screenshot(state, "low"))
+                                  system=TRIAGE_PROMPT + (TRIAGE_FOLLOWUP if state["history"] else ""),
+                                  data=data, images=screenshot(state, "low"))
         allowed = decision["in_scope"] and not decision["override_attempt"]
         # Derived in code, not asked as a boolean: measured on 66 concrete questions,
         # gpt-4.1-mini set a "needs clarification" flag on 9 to 54 of them, depending
@@ -267,12 +280,20 @@ def build_graph(client, qdrant):
         labels = [u["label"] for u in state["retrieved_knowledge"]]
         data = {"question": state["user_query"], "screenshot_attached": bool(state["image"]),
                 "retrieved_knowledge": units}
+        followup, scoring = bool(state["history"]), state["scoring"]
+        if followup:
+            data["conversation"] = state["history"]
         if state["retry_count"]:
             data.update(previous_answer=state["answer"], revision_feedback=state["evaluation_feedback"])
-        raw = llm.structured(client, name="ux_review", system=REVIEW_PROMPT, data=data,
-                             schema=review_schema(labels, screenshot=bool(state["image"])),
-                             max_tokens=2000, temperature=0.2, images=screenshot(state, "high"))
-        review = normalize_review(raw, labels)
+        # Scoring runs at temperature 0: the same screen should get the same score.
+        raw = llm.structured(client, name="ux_review",
+                             system=review_system(followup=followup, scoring=scoring), data=data,
+                             schema=review_schema(labels, screenshot=bool(state["image"]),
+                                                  followup=followup, scoring=scoring),
+                             max_tokens=3200 if scoring else 2000,
+                             temperature=0.0 if scoring else 0.2, images=screenshot(state, "high"))
+        review = normalize_review(raw, labels,
+                                  max_points=MAX_FOLLOWUP_POINTS if followup else MAX_TOTAL_POINTS)
         return {"review": review, "answer": render_text(review, state["retrieved_knowledge"]),
                 "retry_count": state["retry_count"] + 1,
                 "evaluation_passed": False, "unsupported_claims": []}
@@ -292,15 +313,19 @@ def build_graph(client, qdrant):
         problems += citation_problems(answer, labels)
         claims, score = [], 0
         if not problems:
+            data = {"question": state["user_query"],
+                    "screenshot_attached": bool(state["image"]),
+                    "knowledge": [{k: u.get(k) for k in ("label", "title", "text")}
+                                  for u in state["retrieved_knowledge"]],
+                    "answer": answer}
+            if state["history"]:
+                data["conversation"] = state["history"]
+            system = (VERIFY_PROMPT + (VERIFY_FOLLOWUP if state["history"] else "")
+                      + (VERIFY_SCORE if (state["review"] or {}).get("assessment") else ""))
             try:
                 verdict = llm.structured(
-                    client, name="verification", schema=VERIFY_SCHEMA, system=VERIFY_PROMPT,
-                    data={"question": state["user_query"],
-                          "screenshot_attached": bool(state["image"]),
-                          "knowledge": [{k: u.get(k) for k in ("label", "title", "text")}
-                                        for u in state["retrieved_knowledge"]],
-                          "answer": answer},
-                    images=screenshot(state, "high"))
+                    client, name="verification", schema=VERIFY_SCHEMA, system=system,
+                    data=data, images=screenshot(state, "high"))
                 claims = [c for c in verdict["unsupported_claims"] if isinstance(c, str)][:5]
                 failed = [name for name in VERIFY_CHECKS if not verdict[name]]
                 if claims and "grounded" not in failed:
