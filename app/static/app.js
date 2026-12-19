@@ -4,6 +4,10 @@
    to back and rendered into the same message. Consumes the API exactly as it already
    exists (GET /health, POST /review, POST /visual-research). No build step, no framework.
 
+   A question may carry one screenshot (attach, drag and drop, or paste). The browser
+   downsizes and re-encodes it before upload, which keeps uploads small and strips
+   EXIF/location metadata; the image lives only in this page and the one request.
+
    Nothing about the transport, the graph or the research workflow is surfaced to the
    reader - the user experiences a single assistant. */
 
@@ -15,6 +19,35 @@
   var HEALTH_POLL_MS = 30000;
   var SOURCE_URL_LIMIT = 6;   /* each URL is another page for the research to fetch */
   var MAX_EXAMPLES = 5;
+
+  /* Screenshots. The model reads at most ~1.5 MP of detail, so larger images only cost
+     upload time; the server accepts up to 3 MB after encoding. */
+  var MAX_FILE_BYTES = 20 * 1024 * 1024;
+  var MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
+  var MAX_SIDE = 2048;
+  var MAX_PIXELS = 1536 * 32 * 32;
+  /* Short variants on phones, where the attach button leaves less room. */
+  var NARROW = window.matchMedia("(max-width: 520px)");
+  function placeholderFor(hasImage) {
+    if (hasImage) {
+      return NARROW.matches ? "Add context (optional)..."
+                            : "Add context (optional), or send to review the screenshot...";
+    }
+    return NARROW.matches ? "Ask about a UX problem..."
+                          : "Ask about a UX flow, screen, interaction, or product problem...";
+  }
+
+  var BASIS_LABEL = {
+    observed: "Seen in your screenshot",
+    reported: "From your description",
+    assumed: "Assumption to verify"
+  };
+  var PRIORITY_LABEL = { high: "High priority", medium: "Medium priority", low: "Low priority" };
+  var EXAMPLE_BASIS = {
+    caption: "Chosen from the publisher\u2019s caption for this image.",
+    description: "Chosen from the publisher\u2019s description of this image.",
+    article_text: "Chosen from the article text around this image."
+  };
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -126,6 +159,12 @@
 
   function sectionLabel(text) {
     return el("h3", { className: "section-label", text: text });
+  }
+
+  function formatSize(bytes) {
+    return bytes >= 1024 * 1024
+      ? (bytes / (1024 * 1024)).toFixed(1) + " MB"
+      : Math.max(1, Math.round(bytes / 1024)) + " KB";
   }
 
   function note(text, tone) {
@@ -249,9 +288,18 @@
   var promptInput = $("prompt");
   var sendButton = $("send");
   var composerError = $("composer-error");
+  var attachButton = $("attach");
+  var fileInput = $("file");
+  var attachmentBox = $("attachment");
+  var attachmentThumb = $("attachment-thumb");
+  var attachmentName = $("attachment-name");
+  var attachmentRemove = $("attachment-remove");
+  var dropzone = $("dropzone");
 
   var busy = false;
   var turnCount = 0;
+  var turnSeq = 0;
+  var attachment = null;   /* { dataUrl, name, bytes } - in memory only */
 
   function autoGrow() {
     promptInput.style.height = "auto";
@@ -263,15 +311,180 @@
     sendButton.disabled = state;
     sendButton.classList.toggle("is-busy", state);
     promptInput.readOnly = state;
+    attachButton.disabled = state;
+    attachmentRemove.disabled = state;
   }
 
-  function appendUserMessage(text) {
+  function appendUserMessage(text, image) {
+    var parts = [];
+    if (image) {
+      parts.push(el("img", { className: "bubble__image",
+                             attrs: { src: image.dataUrl, alt: "Your screenshot: " + image.name } }));
+    }
+    parts.push(text ? el("p", { text: text })
+                    : el("p", { className: "bubble__muted", text: "Review this screenshot" }));
     var message = el("article", { className: "msg msg--user" }, [
-      el("div", { className: "bubble" }, [el("p", { text: text })])
+      el("div", { className: "bubble" + (image ? " bubble--image" : "") }, parts)
     ]);
     log.appendChild(message);
     return message;
   }
+
+  /* --------------------------------------------------------- screenshots */
+
+  function loadImage(file) {
+    if (window.createImageBitmap) { return createImageBitmap(file); }
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        var img = new Image();
+        img.onload = function () { resolve(img); };
+        img.onerror = reject;
+        img.src = reader.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function dataUrlBytes(dataUrl) {
+    return Math.floor((dataUrl.length - dataUrl.indexOf(",") - 1) * 3 / 4);
+  }
+
+  /* WebP where the browser can encode it (smaller, crisp text), JPEG elsewhere. */
+  function encodeCanvas(canvas, quality) {
+    var webp = canvas.toDataURL("image/webp", quality);
+    return webp.indexOf("data:image/webp") === 0 ? webp : canvas.toDataURL("image/jpeg", quality);
+  }
+
+  /* Decode, downsize to what the model can use, flatten transparency and re-encode.
+     Re-encoding drops EXIF and location metadata before anything leaves the browser. */
+  function prepareImage(file) {
+    if (!/^image\//.test(file.type) || /svg/.test(file.type)) {
+      return Promise.reject(new Error("Attach an image: PNG, JPEG or WebP."));
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      return Promise.reject(new Error("That image is over 20 MB. Use a smaller screenshot."));
+    }
+    return loadImage(file).catch(function () {
+      throw new Error("That image could not be read. Use PNG, JPEG or WebP.");
+    }).then(function (source) {
+      var w = source.width;
+      var h = source.height;
+      if (!w || !h) { throw new Error("That image could not be read."); }
+      var scale = Math.min(1, MAX_SIDE / Math.max(w, h), Math.sqrt(MAX_PIXELS / (w * h)));
+      var canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      var context = canvas.getContext("2d");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.imageSmoothingQuality = "high";
+      context.drawImage(source, 0, 0, canvas.width, canvas.height);
+      if (source.close) { source.close(); }
+      var dataUrl = encodeCanvas(canvas, 0.9);
+      if (dataUrlBytes(dataUrl) > MAX_UPLOAD_BYTES) { dataUrl = encodeCanvas(canvas, 0.72); }
+      if (dataUrlBytes(dataUrl) > MAX_UPLOAD_BYTES) {
+        throw new Error("That image is too large to upload. Crop it and try again.");
+      }
+      return { dataUrl: dataUrl, name: file.name || "Pasted screenshot",
+               bytes: dataUrlBytes(dataUrl) };
+    });
+  }
+
+  function setAttachment(next) {
+    attachment = next;
+    attachmentBox.hidden = !next;
+    composer.classList.toggle("has-attachment", !!next);
+    if (next) {
+      attachmentThumb.src = next.dataUrl;
+      attachmentName.textContent = next.name + " \u00b7 " + formatSize(next.bytes);
+    } else {
+      attachmentThumb.removeAttribute("src");
+      attachmentName.textContent = "";
+    }
+    promptInput.placeholder = placeholderFor(!!next);
+  }
+
+  function attachFile(file, notice) {
+    if (busy || !file) { return; }
+    composerError.textContent = "";
+    attachButton.classList.add("is-busy");
+    prepareImage(file)
+      .then(function (prepared) {
+        setAttachment(prepared);
+        if (notice) { composerError.textContent = notice; }
+        promptInput.focus();
+      })
+      .catch(function (err) {
+        composerError.textContent = (err && err.message) || "That image could not be attached.";
+      })
+      .then(function () { attachButton.classList.remove("is-busy"); });
+  }
+
+  function firstImage(files) {
+    var list = Array.prototype.slice.call(files || []);
+    var images = list.filter(function (f) { return /^image\//.test(f.type); });
+    return { file: images[0] || list[0] || null, extra: list.length > 1 };
+  }
+
+  attachButton.addEventListener("click", function () { if (!busy) { fileInput.click(); } });
+
+  fileInput.addEventListener("change", function () {
+    if (fileInput.files && fileInput.files[0]) { attachFile(fileInput.files[0]); }
+    fileInput.value = "";   /* choosing the same file again still fires change */
+  });
+
+  attachmentRemove.addEventListener("click", function () {
+    setAttachment(null);
+    promptInput.focus();
+  });
+
+  /* Paste a screenshot straight from the clipboard. */
+  document.addEventListener("paste", function (event) {
+    var target = event.target;
+    if (target && target !== promptInput && /^(INPUT|TEXTAREA)$/.test(target.tagName)) { return; }
+    var picked = firstImage(event.clipboardData && event.clipboardData.files);
+    if (!picked.file || !/^image\//.test(picked.file.type)) { return; }
+    event.preventDefault();
+    attachFile(picked.file);
+  });
+
+  /* Drop anywhere on the page. */
+  var dragDepth = 0;
+
+  function carriesFiles(event) {
+    var types = event.dataTransfer && event.dataTransfer.types;
+    return !!types && Array.prototype.indexOf.call(types, "Files") !== -1;
+  }
+
+  document.addEventListener("dragenter", function (event) {
+    if (!carriesFiles(event)) { return; }
+    event.preventDefault();
+    dragDepth += 1;
+    if (!busy) { dropzone.hidden = false; }
+  });
+
+  document.addEventListener("dragover", function (event) {
+    if (!carriesFiles(event)) { return; }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = busy ? "none" : "copy";
+  });
+
+  document.addEventListener("dragleave", function (event) {
+    if (!carriesFiles(event)) { return; }
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) { dropzone.hidden = true; }
+  });
+
+  document.addEventListener("drop", function (event) {
+    if (!carriesFiles(event)) { return; }
+    event.preventDefault();
+    dragDepth = 0;
+    dropzone.hidden = true;
+    var picked = firstImage(event.dataTransfer.files);
+    attachFile(picked.file, picked.extra ? "One screenshot per question: attached the first image." : "");
+  });
 
   /* An assistant turn is built up in place: a status line while work is in flight, then
      the review, then the visual references, then the secondary actions. */
@@ -349,10 +562,12 @@
     }
     if (!principle) { principle = first(review.metadata && review.metadata.detected_category); }
 
-    if (!query.trim() || !principle || !urls.length) { return null; }
+    /* A screenshot sent without a question is described by the review's summary. */
+    var issue = query.trim() || first(review.review && review.review.summary);
+    if (!issue || !principle || !urls.length) { return null; }
 
     return {
-      issue: query.trim(),
+      issue: issue,
       principle: principle,
       source_urls: urls.slice(0, SOURCE_URL_LIMIT)
     };
@@ -360,7 +575,107 @@
 
   /* ------------------------------------------------------------ rendering */
 
-  function renderReview(turn, review) {
+  /* Citation markers: each K# links to its entry in the turn's source list, which
+     scrolls into view and flashes, and names the unit on hover/focus. */
+  function citeLinks(labels, ctx) {
+    var list = (Array.isArray(labels) ? labels : []).filter(function (label) {
+      return typeof label === "string" && label;
+    });
+    if (!list.length) { return null; }
+    return el("span", { className: "cites" }, list.map(function (label) {
+      var source = ctx.byLabel[label];
+      var title = source ? first(source.title) : "";
+      var anchor = ctx.anchor(label);
+      var marker = el("a", {
+        className: "cite",
+        text: label,
+        attrs: { href: "#" + anchor, title: title || label,
+                 "aria-label": "Source " + label + (title ? ": " + title : "") }
+      });
+      marker.addEventListener("click", function (event) {
+        var target = document.getElementById(anchor);
+        if (!target) { return; }
+        event.preventDefault();
+        target.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
+        target.classList.remove("is-flash");
+        void target.offsetWidth;   /* restart the animation */
+        target.classList.add("is-flash");
+        target.focus({ preventScroll: true });
+      });
+      return marker;
+    }));
+  }
+
+  function findingItem(finding, ctx) {
+    var cites = citeLinks(finding.citations, ctx);
+    var detail = first(finding.detail);
+    var rec = first(finding.recommendation);
+    return el("article", { className: "finding finding--" + (finding.priority || "medium") }, [
+      el("div", { className: "finding__head" }, [
+        el("h4", { className: "finding__title", text: first(finding.title) }),
+        el("p", { className: "finding__meta" }, [
+          el("span", { className: "finding__priority",
+                       text: PRIORITY_LABEL[finding.priority] || "Priority not set" }),
+          BASIS_LABEL[finding.basis]
+            ? el("span", { className: "finding__basis finding__basis--" + finding.basis,
+                           text: BASIS_LABEL[finding.basis] })
+            : null
+        ])
+      ]),
+      detail ? el("p", { className: "finding__detail" }, [
+        document.createTextNode(detail + " "), rec ? null : cites
+      ]) : null,
+      rec ? el("p", { className: "finding__rec" }, [
+        el("span", { className: "finding__rec-label", text: "Recommendation" }),
+        el("span", { text: rec + " " }),
+        cites
+      ]) : null
+    ]);
+  }
+
+  /* The structured review: executive summary first, then the key recommendations, then
+     findings grouped under descriptive headings. Progressive: everything a reader needs
+     to act is in the first screen; the detail follows. */
+  function renderStructured(turn, data, ctx) {
+    var r = data.review;
+    var screenshot = !!(data.metadata && data.metadata.screenshot);
+    var box = el("div", { className: "review" });
+
+    if (r.summary) { box.appendChild(el("p", { className: "review__summary", text: r.summary })); }
+    if (r.based_on) {
+      box.appendChild(el("p", { className: "review__basis" }, [
+        el("span", { className: "review__basis-label",
+                     text: screenshot ? "Reviewed from your screenshot" : "Assumed context" }),
+        el("span", { text: r.based_on })
+      ]));
+    }
+
+    var recs = Array.isArray(r.key_recommendations) ? r.key_recommendations : [];
+    if (recs.length) {
+      box.appendChild(el("section", { className: "keyrecs" }, [
+        el("h3", { className: "keyrecs__label", text: "Key recommendations" }),
+        el("ol", { className: "keyrecs__list" }, recs.map(function (rec) {
+          return el("li", {}, [el("span", { text: first(rec.text) + " " }),
+                               citeLinks(rec.citations, ctx)]);
+        }))
+      ]));
+    }
+
+    (Array.isArray(r.sections) ? r.sections : []).forEach(function (section) {
+      var findings = Array.isArray(section.findings) ? section.findings : [];
+      if (!findings.length) { return; }
+      box.appendChild(el("section", { className: "group" }, [
+        el("h3", { className: "group__title", text: first(section.title) }),
+        el("div", { className: "group__items" }, findings.map(function (f) {
+          return findingItem(f, ctx);
+        }))
+      ]));
+    });
+
+    turn.add(box);
+  }
+
+  function renderReview(turn, review, turnId) {
     var status = review.status;
 
     if (status === "rejected") {
@@ -376,19 +691,34 @@
       return;
     }
 
-    if (review.answer) {
-      turn.add(prose(review.answer));
+    var allSources = Array.isArray(review.sources) ? review.sources : [];
+    var ctx = {
+      byLabel: {},
+      anchor: function (label) { return "src-" + turnId + "-" + label; }
+    };
+    allSources.forEach(function (source) {
+      var label = first(source.label);
+      if (label) { ctx.byLabel[label] = source; }
+    });
+
+    var structured = review.review && Array.isArray(review.review.sections) &&
+                     review.review.sections.length;
+    if (structured) {
+      renderStructured(turn, review, ctx);
+    } else if (review.answer) {
+      turn.add(prose(review.answer));   /* older servers: plain-text answer */
     } else {
       turn.add(note("The review came back empty. Try asking again.", "note--muted"));
     }
 
-    if (review.clarification_question) {
-      turn.add(note(first(review.clarification_question), "note--muted"));
+    if (structured && review.metadata && review.metadata.validated === false) {
+      turn.add(note("Parts of this review could not be fully checked against its sources. " +
+                    "Treat it as a starting point.", "note--warn"));
     }
 
     /* Sources stay compact: one chip per document the answer cites (every retrieved unit
-       is still listed in the details drawer). */
-    var split = citedFirst(Array.isArray(review.sources) ? review.sources : []);
+       is still listed in the details drawer). Each chip is the target of its K# markers. */
+    var split = citedFirst(allSources);
     var sources = split.cited.length ? split.cited : split.all;
     if (sources.length) {
       turn.add(el("div", { className: "sources" }, [
@@ -397,65 +727,95 @@
           var title = first(source.title) || "Knowledge unit " + (i + 1);
           var url = sourceUrls(source)[0];
           var label = first(source.label) || "K" + (i + 1);
+          var parts = [el("span", { className: "source-chip__tag", text: label }),
+                       el("span", { className: "source-chip__title", text: title })];
           if (!url) {
-            return el("span", { className: "source-chip is-plain" }, [
-              el("span", { className: "source-chip__tag", text: label }),
-              el("span", { text: title })
-            ]);
+            return el("span", { className: "source-chip is-plain",
+                                attrs: { id: ctx.anchor(label), tabindex: "-1" } }, parts);
           }
+          parts.push(el("span", { className: "source-chip__host", text: hostOf(url) }));
           return el("a", {
             className: "source-chip",
-            attrs: { href: url, target: "_blank", rel: "noopener noreferrer",
-                     title: title + " - " + hostOf(url) }
-          }, [
-            el("span", { className: "source-chip__tag", text: label }),
-            el("span", { text: title }),
-            el("span", { className: "source-chip__host", text: hostOf(url) })
-          ]);
+            attrs: { id: ctx.anchor(label), href: url, target: "_blank",
+                     rel: "noopener noreferrer", title: title + " - " + hostOf(url) }
+          }, parts);
         }))
       ]));
     }
   }
 
+  /* Same page first, then by first appearance: examples from one source sit together.
+     Duplicate images are dropped. */
+  function groupBySource(examples) {
+    var order = [];
+    var groups = {};
+    var seen = {};
+    examples.forEach(function (example) {
+      var visual = first(example.visual_url);
+      if (visual && seen[visual]) { return; }
+      seen[visual] = true;
+      var key = first(example.source_url) || "#" + order.length;
+      if (!groups[key]) { groups[key] = []; order.push(key); }
+      groups[key].push(example);
+    });
+    return order.reduce(function (all, key) { return all.concat(groups[key]); }, []);
+  }
+
   function exampleCard(example, index) {
-    var title = first(example.source_title) || "Reference " + (index + 1);
     var visual = first(example.visual_url);
-
-    var links = [link(example.source_url, "Source"), link(example.visual_url, "Full image")]
-      .filter(Boolean);
-
-    var body = el("div", { className: "example__body" }, [
-      el("h4", { className: "example__title", text: title }),
-      itemField("Why it is relevant", example.why_relevant),
-      itemField("Takeaway", example.takeaway),
-      links.length ? el("div", { className: "links" }, links) : null
-    ]);
+    var title = first(example.title) || first(example.source_title) || "Reference " + (index + 1);
+    var publisher = first(example.publisher) || hostOf(first(example.source_url));
+    var page = first(example.source_title);
 
     var media = null;
     if (isHttpUrl(visual)) {
       var img = el("img", {
-        attrs: {
-          src: visual,
-          alt: "Visual reference from " + title,
-          loading: "lazy",
-          decoding: "async",
-          referrerpolicy: "no-referrer"
-        }
+        attrs: { src: visual, alt: title, loading: "lazy", decoding: "async",
+                 referrerpolicy: "no-referrer" }
       });
-      media = el("div", { className: "example__media" }, [img]);
-      /* Many sites block hotlinking; fall back to the link rather than a broken frame. */
+      media = el("a", {
+        className: "example__media",
+        attrs: { href: visual, target: "_blank", rel: "noopener noreferrer",
+                 "aria-label": "Open full image: " + title }
+      }, [img]);
+      /* Many sites block hotlinking; fall back to the links rather than a broken frame. */
       img.addEventListener("error", function () {
-        media.classList.add("is-broken");
-        media.textContent = "";
-        media.appendChild(el("span", { className: "empty", text: "preview unavailable" }));
+        var placeholder = el("div", { className: "example__media is-broken" }, [
+          el("span", { className: "empty", text: "Preview unavailable - open the source" })
+        ]);
+        if (media.parentNode) { media.parentNode.replaceChild(placeholder, media); }
       });
     }
 
-    return el("li", { className: "example" }, [media, body]);
+    var why = first(example.why_relevant);
+    var details = why ? el("details", { className: "example__why" }, [
+      el("summary", { text: "Why this example" }),
+      el("p", { text: why }),
+      el("p", { className: "example__basis",
+                text: (EXAMPLE_BASIS[example.basis] || "Chosen from the source\u2019s text.") +
+                      " The image itself was not visually analyzed." })
+    ]) : null;
+
+    var links = [link(example.source_url, "Source \u2197", "example__link"),
+                 link(example.visual_url, "Full image \u2197", "example__link")].filter(Boolean);
+
+    return el("li", { className: "example" }, [
+      media,
+      el("div", { className: "example__body" }, [
+        el("p", { className: "example__source", text: publisher,
+                  attrs: page ? { title: page } : {} }),
+        el("h4", { className: "example__title", text: title }),
+        first(example.takeaway)
+          ? el("p", { className: "example__takeaway", text: first(example.takeaway) })
+          : null,
+        details,
+        links.length ? el("div", { className: "example__links" }, links) : null
+      ])
+    ]);
   }
 
   function renderVisual(turn, research) {
-    var examples = (Array.isArray(research.examples) ? research.examples : [])
+    var examples = groupBySource(Array.isArray(research.examples) ? research.examples : [])
       .slice(0, MAX_EXAMPLES);
 
     if (!examples.length) {
@@ -468,7 +828,8 @@
 
     turn.add(el("div", { className: "visuals" }, [
       sectionLabel("See how this is handled in practice"),
-      el("ul", { className: "examples" }, examples.map(exampleCard))
+      el("ul", { className: "examples" + (examples.length === 1 ? " examples--single" : "") },
+         examples.map(exampleCard))
     ]));
   }
 
@@ -485,6 +846,7 @@
       kvRow("Detected platform", meta.detected_platform),
       kvRow("Detected category", meta.detected_category),
       kvRow("Answer validated", meta.validated == null ? "" : (meta.validated ? "yes" : "no")),
+      kvRow("Screenshot reviewed", meta.screenshot ? "yes" : "no"),
       kvRow("Searched for", meta.retrieval_queries, true)
     ])];
 
@@ -659,21 +1021,26 @@
 
   /* ---------------------------------------------------------- the exchange */
 
-  function ask(query) {
+  function ask(query, image) {
     setBusy(true);
     welcome.hidden = true;
+    turnSeq += 1;
+    var turnId = turnSeq;
 
-    var userMessage = appendUserMessage(query);
+    var userMessage = appendUserMessage(query, image);
     userMessage.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth",
                                  block: "start" });
 
     var turn = appendAssistantTurn();
-    turn.status("Reviewing the UX…");
+    turn.status(image ? "Reviewing the screenshot…" : "Reviewing the UX…");
 
-    postJson("/review", { query: query }, REVIEW_TIMEOUT_MS)
+    var body = { query: query };
+    if (image) { body.image = image.dataUrl; }
+
+    postJson("/review", body, REVIEW_TIMEOUT_MS)
       .then(function (review) {
         turn.endStatus();
-        renderReview(turn, review);
+        renderReview(turn, review, turnId);
 
         /* Clarification and rejection end the turn: there is no recommendation to
            research yet, so no research call is made. */
@@ -720,15 +1087,17 @@
     event.preventDefault();
     if (busy) { return; }
     var query = promptInput.value.trim();
-    if (!query) {
-      composerError.textContent = "Type a question first.";
+    if (!query && !attachment) {
+      composerError.textContent = "Type a question or attach a screenshot first.";
       promptInput.focus();
       return;
     }
     composerError.textContent = "";
     promptInput.value = "";
     autoGrow();
-    ask(query);
+    var image = attachment;
+    setAttachment(null);
+    ask(query, image);
   });
 
   promptInput.addEventListener("input", function () {
@@ -752,5 +1121,11 @@
     });
   });
 
+  promptInput.placeholder = placeholderFor(false);
+  if (NARROW.addEventListener) {
+    NARROW.addEventListener("change", function () {
+      promptInput.placeholder = placeholderFor(!!attachment);
+    });
+  }
   autoGrow();
 })();

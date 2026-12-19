@@ -9,7 +9,8 @@ In Docker:     gunicorn (see Dockerfile)
                             OpenAI key configured
     GET  /email-status      {"available": bool}: is the email service (n8n) up;
                             {"available": false, "reason": "disabled"} when EMAIL_ENABLED=false
-    POST /review            {"query": str}                       -> LangGraph UX review
+    POST /review            {"query": str [, "image": data URL]} -> LangGraph UX review
+                            (query may be empty when a screenshot is attached)
     POST /visual-research   {"issue", "principle", "source_urls" [, "email"]}
                                                                  -> visual references
 
@@ -31,6 +32,10 @@ Design rules:
   per-IP limit sees real visitors; DAILY_LIMIT_<ROUTE> caps requests per UTC day
   across every instance (app/security.py DailyBudget); EMAIL_ENABLED=false refuses
   email requests before any work is done.
+* Screenshots: /review accepts one PNG/JPEG/WebP data URL (app/images.py) up to
+  MAX_IMAGE_BYTES; only that route accepts a body above MAX_BODY_BYTES. The image is
+  passed to the model and dropped with the request: never logged, cached or returned.
+  DAILY_LIMIT_REVIEW_IMAGE caps screenshot reviews separately from text reviews.
 * create_app(review_runner=..., research_runner=..., usage_budget=...) is the test seam.
 """
 
@@ -93,24 +98,30 @@ class Services:
 SERVICES = Services()
 
 
-def run_review(query):
+def run_review(query, image=None):
     """Run one UX review through the LangGraph workflow; returns the final state."""
     from app.graph.product_design_graph import initial_state
-    return SERVICES.get().graph.invoke(initial_state(query))
+    return SERVICES.get().graph.invoke(initial_state(query, image))
 
 
 def review_response(state):
     """Turn the internal graph state into the public /review JSON (a whitelist).
 
         status                  "completed" | "needs_clarification" | "rejected"
-        answer                  the review text, or None
+        answer                  the review as plain text with inline [K#] citations, or None
+        review                  the same review, structured (added): summary, based_on,
+                                key_recommendations[text, citations], sections[title,
+                                findings[title, basis, priority, detail, recommendation,
+                                citations]]. None unless completed. basis is "observed"
+                                (seen in the screenshot), "reported" or "assumed"
         message                 the scope message when rejected, else None
         clarification_question  the follow-up question, or None
         sources                 retrieved units, metadata only - never their text.
                                 Each carries label, title, category, evidence_level,
                                 source, source_url, and (added) id + cited
         generation_attempts     how many times the answer was generated
-        metadata                detected platform/category, validated, retrieval_queries.
+        metadata                detected platform/category, validated, retrieval_queries,
+                                screenshot (added: whether an image was reviewed).
                                 filters_applied ([]) and fallback_used (false) are
                                 deprecated constants: the metadata filter they
                                 described was removed. They stay so existing clients
@@ -119,7 +130,7 @@ def review_response(state):
     from app.graph.product_design_graph import cited_labels
 
     result = {
-        "status": "completed", "answer": None, "message": None,
+        "status": "completed", "answer": None, "review": None, "message": None,
         "clarification_question": None, "sources": [], "generation_attempts": 0,
         "metadata": {
             "detected_platform": state.get("detected_platform"),
@@ -128,6 +139,7 @@ def review_response(state):
             "fallback_used": False,     # deprecated, always false (see docstring)
             "validated": bool(state.get("validated", False)),
             "retrieval_queries": list(state.get("retrieval_queries") or []),
+            "screenshot": bool(state.get("image")),
         },
     }
     if not state["input_allowed"]:
@@ -137,7 +149,8 @@ def review_response(state):
                       clarification_question=state["clarification_question"])
     else:
         cited = cited_labels(state["answer"])
-        result.update(answer=state["answer"], generation_attempts=state["retry_count"],
+        result.update(answer=state["answer"], review=state.get("review"),
+                      generation_attempts=state["retry_count"],
                       sources=[{**{field: unit.get(field) for field in (
                           "label", "title", "category", "evidence_level", "source", "source_url")},
                           "id": unit.get("id"), "cited": unit.get("label") in cited}
@@ -302,6 +315,8 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
     def start_request():
         g.metrics, g.metrics_token = new_request(request.headers.get("X-Request-ID"))
         g.started = time.perf_counter()
+        if request.path == "/review":      # the only route that takes an image
+            request.max_content_length = config.MAX_REVIEW_BODY_BYTES
 
     @app.after_request
     def finish_request(response):
@@ -329,6 +344,9 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
 
     @app.errorhandler(413)
     def too_large(_exc):
+        if request.path == "/review":
+            return jsonify(error="The screenshot is too large. Use an image under "
+                                 f"{config.MAX_IMAGE_BYTES // (1024 * 1024)} MB."), 413
         return jsonify(error=f"Request body must be at most {config.MAX_BODY_BYTES} bytes."), 413
 
     def rate_limited(route, default_limit):
@@ -341,13 +359,13 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
         response.headers["Retry-After"] = str(retry_after)
         return response
 
-    def over_daily_budget(route):
+    def over_daily_budget(route, message="The public demo has reached today's usage limit. "
+                                         "Please try again tomorrow."):
         """429 once the route has used today's global allowance (DAILY_LIMIT_<ROUTE>)."""
         if budget.allow(route, config.daily_limit(route)):
             return None
         log(WARNING, "daily_budget.exhausted", route=route)
-        response = jsonify(error="The public demo has reached today's usage limit. "
-                                 "Please try again tomorrow.")
+        response = jsonify(error=message)
         response.status_code = 429
         response.headers["Retry-After"] = str(budget.seconds_until_reset())
         return response
@@ -397,29 +415,43 @@ def create_app(review_runner=None, research_runner=None, usage_budget=None):
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return jsonify(error="Request body must be a valid JSON object."), 400
-        if "query" not in body:
+        image = None
+        if body.get("image") is not None:
+            from app.images import parse_image
+            image, reason = parse_image(body["image"])
+            if reason:
+                return jsonify(error=reason), 400
+        if "query" not in body and image is None:
             return jsonify(error="query is required."), 400
-        if not isinstance(body["query"], str):
+        if not isinstance(body.get("query", ""), str):
             return jsonify(error="query must be a string."), 400
-        query = body["query"].strip()
-        if not query:
+        query = body.get("query", "").strip()
+        if not query and image is None:
             return jsonify(error="query must not be empty."), 400
         if len(query) > config.MAX_QUERY_CHARS:
             return jsonify(error=f"query must be at most {config.MAX_QUERY_CHARS} characters."), 400
         limited = rate_limited("REVIEW", 20)
+        if limited is None and image is not None:
+            limited = over_daily_budget(
+                "REVIEW_IMAGE", "Today's screenshot reviews on the public demo are used up. "
+                                "Text questions still work, or try again tomorrow.")
         if limited is None:
             limited = over_daily_budget("REVIEW")
         if limited is not None:
             return limited
+        if image is not None:
+            g.log_fields = {"screenshot_kb": round(image.size / 1024)}   # size only, never content
         try:
-            result = review_response(runner(query))
+            state = runner(query, image.data_url) if image is not None else runner(query)
+            result = review_response(state)
         except Exception as exc:
             log(ERROR, "review.failed", error=type(exc).__name__,
                 upstream_status=getattr(exc, "status_code", None),
                 upstream_code=getattr(exc, "code", None) if isinstance(getattr(exc, "code", None), str) else None)
             status, message = failure_response(exc, "Unable to complete the review. Please try again.")
             return jsonify(error=message), status
-        g.log_fields = {"outcome": result["status"], "attempts": result["generation_attempts"],
+        g.log_fields = {**getattr(g, "log_fields", {}), "outcome": result["status"],
+                        "attempts": result["generation_attempts"],
                         "validated": result["metadata"]["validated"]}
         return jsonify(result)
 

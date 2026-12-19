@@ -1,6 +1,7 @@
 """Visual research engine: extraction, deduplication, shortlist, ranking, caching, email."""
 
 import os
+import struct
 import tempfile
 import time
 import unittest
@@ -82,6 +83,10 @@ def candidate(i, alt="", caption="", context=""):
             "source_title": "A", "alt": alt, "caption": caption, "heading": "", "context": context}
 
 
+def png(width, height):
+    return b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", width, height) + b"\x08\x02\x00\x00\x00"
+
+
 class ShortlistAndRankTests(unittest.TestCase):
     def test_shortlist_prefers_relevant_described_images(self):
         pool = [candidate(i) for i in range(30)]
@@ -98,7 +103,7 @@ class ShortlistAndRankTests(unittest.TestCase):
             {"candidate_id": "visual_3", "why_relevant": " ", "takeaway": "empty why"},
             {"candidate_id": "visual_1", "why_relevant": "Also", "takeaway": "Too"}]})
         picked = service.rank(client, "issue", "principle", pool)
-        self.assertEqual([c["visual_url"] for c, _, _ in picked],
+        self.assertEqual([c["visual_url"] for c, _, _, _ in picked],
                          ["https://a.com/2.png", "https://a.com/1.png"])
         schema = client.calls[0][1]["response_format"]["json_schema"]["schema"]
         enum = schema["properties"]["examples"]["items"]["properties"]["candidate_id"]["enum"]
@@ -111,9 +116,46 @@ class ShortlistAndRankTests(unittest.TestCase):
             {"candidate_id": "visual_1",
              "why_relevant": "Same heading as visual_13, with a guest checkout button.",
              "takeaway": "Offer guest checkout (visual_2) before any account step."}]})
-        (_, why, takeaway), = service.rank(client, "issue", "principle", [candidate(1)])
+        (_, _, why, takeaway), = service.rank(client, "issue", "principle", [candidate(1)])
         self.assertEqual(why, "Same heading as another image, with a guest checkout button.")
         self.assertEqual(takeaway, "Offer guest checkout before any account step.")
+
+    def test_talk_about_inputs_is_removed(self):
+        # The cards must read as design guidance, not as a report on HTML attributes.
+        cases = {
+            "The alt text describes a checkout split into three steps.":
+                "A checkout split into three steps.",
+            "The caption indicates that the form groups related fields.":
+                "The form groups related fields.",
+            "Shows inline validation, as the caption states, next to each field.":
+                "Shows inline validation next to each field.",
+            "Shows a progress bar.": "Shows a progress bar.",
+        }
+        for raw, clean in cases.items():
+            self.assertEqual(service._clean(raw), clean)
+
+    def test_near_duplicates_from_one_page_are_dropped(self):
+        pool = [candidate(1), candidate(2), candidate(3)]
+        client = FakeOpenAI(visual_selection={"examples": [
+            {"candidate_id": "visual_1", "title": "Checkout progress indicator with three steps",
+             "why_relevant": "Shows steps", "takeaway": "Show progress"},
+            {"candidate_id": "visual_2", "title": "Checkout progress indicator, three steps",
+             "why_relevant": "Same figure, cropped", "takeaway": "Show progress"},
+            {"candidate_id": "visual_3", "title": "Guest checkout button above sign-in",
+             "why_relevant": "Guest path", "takeaway": "Offer guest checkout"}]})
+        picked = service.rank(client, "issue", "principle", pool)
+        self.assertEqual([title for _, title, _, _ in picked],
+                         ["Checkout progress indicator with three steps",
+                          "Guest checkout button above sign-in"])
+
+    def test_publisher_and_basis(self):
+        self.assertEqual(service.publisher("https://www.nngroup.com/articles/x/"),
+                         "Nielsen Norman Group")
+        self.assertEqual(service.publisher("https://m3.material.io/components"), "Material Design")
+        self.assertEqual(service.publisher("https://example.org/a"), "example.org")
+        self.assertEqual(service.basis_of(candidate(1, alt="a", caption="c")), "caption")
+        self.assertEqual(service.basis_of(candidate(1, alt="a")), "description")
+        self.assertEqual(service.basis_of(candidate(1, context="text")), "article_text")
 
 
 PAYLOAD ={"issue": "Checkout asks for too much", "principle": "Minimize Unnecessary Input",
@@ -153,16 +195,37 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(result["topic"], PAYLOAD["principle"])
         self.assertEqual(set(result), {"status", "topic", "issue", "principle", "examples",
                                        "email_sent", "email_reason"})
+        # The original five fields, plus title, publisher and basis for the cards.
         self.assertEqual(set(result["examples"][0]), {"source_title", "source_url", "visual_url",
-                                                      "why_relevant", "takeaway"})
+                                                      "why_relevant", "takeaway", "title",
+                                                      "publisher", "basis"})
+        self.assertEqual(result["examples"][0]["publisher"], "Nielsen Norman Group")
+        self.assertIn(result["examples"][0]["basis"], {"caption", "description", "article_text"})
         self.assertEqual(result["examples"][0]["source_url"], PAYLOAD["source_urls"][0])
         self.assertEqual((result["email_sent"], result["email_reason"]), (False, "No email provided"))
 
-    def test_unavailable_images_are_dropped(self):
-        self.images.side_effect = lambda urls: [False] + [True] * (len(urls) - 1)
-        result, _ = service.run_visual_research(PAYLOAD, FakeOpenAI(visual_selection=SELECTION))
-        self.assertEqual(len(result["examples"]), 1)
-        self.assertEqual(result["examples"][0]["why_relevant"], "Collapsed advanced settings")
+    def test_unusable_images_are_never_offered_for_ranking(self):
+        # Broken, hotlink-blocked or icon-sized images are probed out before the model
+        # call, so the model chooses only among images that will render as examples.
+        probed = []
+
+        def probe(urls):
+            probed.append(list(urls))
+            return [False] + [True] * (len(urls) - 1)
+        self.images.side_effect = probe
+        client = FakeOpenAI(visual_selection=SELECTION)
+        result, _ = service.run_visual_research(PAYLOAD, client)
+        dropped = probed[0][0]
+        offered = [c["file"] for c in client.payload(0)["candidates"]]
+        self.assertEqual(len(offered), len(probed[0]) - 1)
+        self.assertNotIn(dropped.rsplit("/", 1)[-1].split("?")[0][:80], offered)
+        self.assertNotIn(dropped, [e["visual_url"] for e in result["examples"]])
+
+    def test_no_usable_images_skips_the_model_call(self):
+        self.images.side_effect = lambda urls: [False] * len(urls)
+        client = FakeOpenAI(visual_selection=SELECTION)
+        result, status = service.run_visual_research(PAYLOAD, client)
+        self.assertEqual((status, result["status"], client.calls), (200, "no_visual_references", []))
 
     def test_result_is_cached_so_email_reuses_it(self):
         client = FakeOpenAI(visual_selection=SELECTION)
@@ -361,11 +424,28 @@ class FetchTests(unittest.TestCase):
 
     def test_image_probe(self):
         def handler(request):
-            self.assertEqual(request.headers.get("range"), "bytes=0-2047")
-            kinds = {"/ok.png": ("image/png", 206), "/html": ("text/html", 200), "/404.png": ("image/png", 404)}
-            ctype, code = kinds[request.url.path]
-            return httpx.Response(code, headers={"content-type": ctype}, content=b"\x89PNG")
+            self.assertEqual(request.headers.get("range"), "bytes=0-65535")
+            kinds = {"/ok.png": ("image/png", 206, png(800, 500)),
+                     "/icon.png": ("image/png", 200, png(96, 96)),
+                     "/unknown.png": ("image/png", 200, b"\x89PNG"),
+                     "/html": ("text/html", 200, b"<p>"), "/404.png": ("image/png", 404, b"")}
+            ctype, code, body = kinds[request.url.path]
+            return httpx.Response(code, headers={"content-type": ctype}, content=body)
         with self.client(handler) as client:
             self.assertTrue(self.fetch.image_available("https://cdn.example.org/ok.png", client))
+            self.assertFalse(self.fetch.image_available("https://cdn.example.org/icon.png", client))
+            self.assertTrue(self.fetch.image_available("https://cdn.example.org/unknown.png", client))
             self.assertFalse(self.fetch.image_available("https://cdn.example.org/html", client))
             self.assertFalse(self.fetch.image_available("https://cdn.example.org/404.png", client))
+
+    def test_image_size_from_headers(self):
+        size = self.fetch.image_size
+        self.assertEqual(size(png(1200, 800)), (1200, 800))
+        self.assertEqual(size(b"GIF89a" + struct.pack("<HH", 320, 200)), (320, 200))
+        jpeg = (b"\xff\xd8\xff\xe1" + struct.pack(">H", 10) + b"Exif\x00\x00\x00\x00"
+                + b"\xff\xc0\x00\x11\x08" + struct.pack(">HH", 480, 640) + b"\x03" + b"\x00" * 9)
+        self.assertEqual(size(jpeg), (640, 480))
+        webp = b"RIFF\x00\x00\x00\x00WEBPVP8X" + b"\x00" * 8 + (999).to_bytes(3, "little") + (599).to_bytes(3, "little")
+        self.assertEqual(size(webp), (1000, 600))
+        self.assertEqual(size(b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80">'), (120, 80))
+        self.assertIsNone(size(b"not an image"))

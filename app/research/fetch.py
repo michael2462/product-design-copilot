@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+import re
+import struct
 import threading
 import time
 from urllib.parse import urljoin
@@ -125,10 +127,66 @@ def fetch_pages(urls):
 
 
 IMAGE_CACHE = TTLCache(CACHE_TTL_SECONDS, max_items=2048)
+IMAGE_PROBE_BYTES = 65536     # enough to reach a JPEG frame header behind EXIF data
+MIN_EXAMPLE_SIDE = 280        # longest side, px: smaller images are icons, not examples
+
+
+def _svg_size(head):
+    text = head[:4096].decode("utf-8", errors="ignore")
+    tag = re.search(r"<svg\b[^>]*>", text, re.IGNORECASE | re.DOTALL)
+    if not tag:
+        return None
+    attrs = tag.group(0)
+    w = re.search(r'\swidth\s*=\s*["\']\s*([\d.]+)\s*(?:px)?\s*["\']', attrs)
+    h = re.search(r'\sheight\s*=\s*["\']\s*([\d.]+)\s*(?:px)?\s*["\']', attrs)
+    if w and h:
+        return int(float(w.group(1))), int(float(h.group(1)))
+    box = re.search(r'viewBox\s*=\s*["\']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)', attrs)
+    return (int(float(box.group(1))), int(float(box.group(2)))) if box else None
+
+
+def image_size(head):
+    """(width, height) from the first bytes of a PNG, GIF, WebP, JPEG or SVG; None when
+    the header is not reached or not recognised. No image library: headers only."""
+    if head[:8] == b"\x89PNG\r\n\x1a\n" and len(head) >= 24:
+        return struct.unpack(">II", head[16:24])
+    if head[:6] in (b"GIF87a", b"GIF89a") and len(head) >= 10:
+        return struct.unpack("<HH", head[6:10])
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP" and len(head) >= 30:
+        chunk = head[12:16]
+        if chunk == b"VP8X":
+            return (int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1)
+        if chunk == b"VP8 ":
+            w, h = struct.unpack("<HH", head[26:30])
+            return w & 0x3FFF, h & 0x3FFF
+        if chunk == b"VP8L":
+            bits = int.from_bytes(head[21:25], "little")
+            return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+        return None
+    if head[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 < len(head):
+            if head[i] != 0xFF:
+                i += 1
+                continue
+            marker = head[i + 1]
+            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                h, w = struct.unpack(">HH", head[i + 5:i + 9])
+                return w, h
+            if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+                i += 2
+                continue
+            i += 2 + int.from_bytes(head[i + 2:i + 4], "big")
+        return None
+    return _svg_size(head)
 
 
 def image_available(url, client=None):
-    """True when the URL answers with an image. Reads at most the first chunk."""
+    """True when the URL answers with an image big enough to be a visual example.
+
+    Reads at most IMAGE_PROBE_BYTES and takes the dimensions from the file header;
+    icons and thumbnails (longest side under MIN_EXAMPLE_SIDE) are rejected. An image
+    whose size cannot be read is accepted."""
     cached = IMAGE_CACHE.get(url)
     if cached is not None:
         return cached
@@ -136,11 +194,20 @@ def image_available(url, client=None):
     client = client or httpx.Client(timeout=IMAGE_TIMEOUT, headers={"User-Agent": USER_AGENT})
     ok = False
     try:
-        _, response = _request(client, "GET", url, headers={"Range": "bytes=0-2047"},
+        _, response = _request(client, "GET", url,
+                               headers={"Range": f"bytes=0-{IMAGE_PROBE_BYTES - 1}"},
                                use_allowlist=False)
         try:
             ok = (response.status_code in (200, 206)
                   and response.headers.get("content-type", "").lower().startswith("image/"))
+            if ok:
+                head = b""
+                for chunk in response.iter_bytes():
+                    head += chunk
+                    if len(head) >= IMAGE_PROBE_BYTES or image_size(head):
+                        break
+                size = image_size(head[:IMAGE_PROBE_BYTES])
+                ok = size is None or max(size) >= MIN_EXAMPLE_SIDE
         finally:
             response.close()
     except (httpx.HTTPError, ValueError):

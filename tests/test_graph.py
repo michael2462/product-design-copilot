@@ -9,10 +9,20 @@ import unittest
 from app.graph.product_design_graph import (MAX_ATTEMPTS, build_graph, citation_problems,
                                             initial_state)
 from app.rag.prompts import DEFAULT_CLARIFICATION, SCOPE_MESSAGE, VALIDATION_WARNING
-from tests.fakes import GOOD_ANSWER, FakeOpenAI, FakeQdrant, triage, unit_point, verdict
+from app.graph.review_format import normalize_review, render_text
+from tests.fakes import (GOOD_REVIEW, FakeOpenAI, FakeQdrant, finding, review_doc, triage,
+                         unit_point, verdict)
 
 UNITS = [unit_point(f"05-0{i}", 0.6 - i * 0.01) for i in range(1, 6)]
 REWRITE_UNITS = [unit_point("03-01", 0.55)] + UNITS[:4]
+UNCITED = review_doc(recommendations=(("Cut fields.", ()),),
+                     sections=[{"title": "Form length", "findings": [finding(citations=())]}])
+IMAGE = "data:image/png;base64,iVBORw0KGgo="
+
+
+def expected_answer(state, review=GOOD_REVIEW):
+    labels = [u["label"] for u in state["retrieved_knowledge"]]
+    return render_text(normalize_review(review, labels), state["retrieved_knowledge"])
 
 
 def run(client, qdrant=None, query="Our signup asks for too much information. What should we change?"):
@@ -60,7 +70,7 @@ class RoutingTests(unittest.TestCase):
 
     def test_clarification_ignored_when_problem_is_concrete(self):
         # The model often writes a question even for answerable input; problem decides.
-        client = FakeOpenAI(triage=triage(clarification="Which product?"), generation=GOOD_ANSWER,
+        client = FakeOpenAI(triage=triage(clarification="Which product?"), ux_review=GOOD_REVIEW,
                             verification=verdict())
         state, _ = run(client)
         self.assertTrue(state["context_sufficient"])
@@ -69,12 +79,13 @@ class RoutingTests(unittest.TestCase):
 
 class HappyPathTests(unittest.TestCase):
     def test_completed_review_uses_three_model_calls(self):
-        client = FakeOpenAI(triage=triage(), generation=GOOD_ANSWER, verification=verdict())
+        client = FakeOpenAI(triage=triage(), ux_review=GOOD_REVIEW, verification=verdict())
         state, qdrant = run(client)
-        self.assertEqual(client.names(), ["triage", "generation", "verification"])
+        self.assertEqual(client.names(), ["triage", "ux_review", "verification"])
         self.assertTrue(state["validated"])
         self.assertEqual(state["retry_count"], 1)
-        self.assertEqual(state["answer"], GOOD_ANSWER)
+        self.assertEqual(state["answer"], expected_answer(state))
+        self.assertEqual(state["review"]["sections"][0]["title"], "Form length and field effort")
         # Question and retrieval query embedded together, one search each, then fused.
         self.assertEqual(len(client.embedding_inputs), 1)
         self.assertEqual(len(client.embedding_inputs[0]), 2)
@@ -86,17 +97,18 @@ class HappyPathTests(unittest.TestCase):
         self.assertIn("03-01", [u["id"] for u in state["retrieved_knowledge"]])
 
     def test_generation_receives_units_but_verify_gets_text_and_answer(self):
-        client = FakeOpenAI(triage=triage(), generation=GOOD_ANSWER, verification=verdict())
+        client = FakeOpenAI(triage=triage(), ux_review=GOOD_REVIEW, verification=verdict())
         run(client)
         gen = client.payload(1)
         self.assertEqual(len(gen["retrieved_knowledge"]), 5)
         self.assertNotIn("previous_answer", gen)
         ver = client.payload(2)
-        self.assertEqual(ver["answer"], GOOD_ANSWER)
+        self.assertIn("Form length and field effort", ver["answer"])
+        self.assertIn("[K1]", ver["answer"])
         self.assertEqual(set(ver["knowledge"][0]), {"label", "title", "text"})
 
     def test_no_search_query_means_single_query(self):
-        client = FakeOpenAI(triage=triage(search_query=""), generation=GOOD_ANSWER,
+        client = FakeOpenAI(triage=triage(search_query=""), ux_review=GOOD_REVIEW,
                             verification=verdict())
         state, qdrant = run(client)
         self.assertEqual(client.embedding_inputs, [[state["user_query"]]])
@@ -105,53 +117,57 @@ class HappyPathTests(unittest.TestCase):
 
 class RetryTests(unittest.TestCase):
     def test_uncited_answer_skips_verifier_and_regenerates(self):
-        client = FakeOpenAI(triage=triage(), generation=["No citations at all.", GOOD_ANSWER],
+        client = FakeOpenAI(triage=triage(), ux_review=[UNCITED, GOOD_REVIEW],
                             verification=verdict())
         state, _ = run(client)
-        self.assertEqual(client.names(), ["triage", "generation", "generation", "verification"])
+        self.assertEqual(client.names(), ["triage", "ux_review", "ux_review", "verification"])
         self.assertIn("Cite", client.payload(2)["revision_feedback"])
-        self.assertEqual(client.payload(2)["previous_answer"], "No citations at all.")
+        self.assertIn("Form length", client.payload(2)["previous_answer"])
         self.assertTrue(state["validated"])
         self.assertEqual(state["retry_count"], 2)
 
     def test_unknown_label_is_named_in_feedback(self):
-        client = FakeOpenAI(triage=triage(), generation=["Bad [K9].", GOOD_ANSWER],
+        bad = review_doc(sections=[{"title": "Form length", "findings": [
+            finding(detail="Bad [K9].", citations=("K1",))]}])
+        client = FakeOpenAI(triage=triage(), ux_review=[bad, GOOD_REVIEW],
                             verification=verdict())
         run(client)
         self.assertIn("K9", client.payload(2)["revision_feedback"])
 
     def test_failed_verification_feeds_back_and_passes_on_retry(self):
-        client = FakeOpenAI(triage=triage(), generation=GOOD_ANSWER,
+        client = FakeOpenAI(triage=triage(), ux_review=GOOD_REVIEW,
                             verification=[verdict(calibrated=False, feedback="State your assumptions."),
                                           verdict()])
         state, _ = run(client)
-        self.assertEqual(client.names(), ["triage", "generation", "verification",
-                                          "generation", "verification"])
+        self.assertEqual(client.names(), ["triage", "ux_review", "verification",
+                                          "ux_review", "verification"])
         self.assertEqual(client.payload(3)["revision_feedback"], "State your assumptions.")
         self.assertTrue(state["validated"])
         self.assertNotIn(VALIDATION_WARNING, state["answer"])
 
     def test_unsupported_claims_block_approval_even_if_flag_says_grounded(self):
-        client = FakeOpenAI(triage=triage(), generation=GOOD_ANSWER,
+        client = FakeOpenAI(triage=triage(), ux_review=GOOD_REVIEW,
                             verification=[verdict(claims=["Baymard says 26% abandon"]), verdict()])
         state, _ = run(client)
         self.assertEqual(state["retry_count"], 2)
         self.assertIn("Baymard says 26% abandon", client.payload(3)["revision_feedback"])
 
     def test_budget_exhausted_returns_best_candidate_with_warning(self):
-        first = GOOD_ANSWER + "\n(first)"
-        second = GOOD_ANSWER + "\n(second)"
-        client = FakeOpenAI(triage=triage(), generation=[first, second],
+        first = review_doc(summary="First attempt.")
+        second = review_doc(summary="Second attempt.")
+        client = FakeOpenAI(triage=triage(), ux_review=[first, second],
                             verification=[verdict(calibrated=False), verdict(grounded=False)])
         state, _ = run(client)
         self.assertEqual(state["retry_count"], MAX_ATTEMPTS)
         self.assertFalse(state["validated"])
-        # The grounded-but-uncalibrated first answer outranks the ungrounded second.
-        self.assertTrue(state["answer"].startswith(first))
+        # The grounded-but-uncalibrated first answer outranks the ungrounded second,
+        # and the structured review returned is that same candidate.
+        self.assertTrue(state["answer"].startswith(expected_answer(state, first)))
+        self.assertEqual(state["review"]["summary"], "First attempt.")
         self.assertTrue(state["answer"].endswith(VALIDATION_WARNING))
 
     def test_verifier_failure_never_approves(self):
-        client = FakeOpenAI(triage=triage(), generation=GOOD_ANSWER,
+        client = FakeOpenAI(triage=triage(), ux_review=GOOD_REVIEW,
                             verification=RuntimeError("provider down"))
         state, _ = run(client)
         self.assertFalse(state["validated"])
@@ -159,10 +175,60 @@ class RetryTests(unittest.TestCase):
         self.assertTrue(state["answer"].endswith(VALIDATION_WARNING))
 
     def test_loop_always_terminates(self):
-        client = FakeOpenAI(triage=triage(), generation="never cites", verification=verdict())
+        client = FakeOpenAI(triage=triage(), ux_review=UNCITED, verification=verdict())
         state, _ = run(client)
-        self.assertEqual(client.names().count("generation"), MAX_ATTEMPTS)
+        self.assertEqual(client.names().count("ux_review"), MAX_ATTEMPTS)
         self.assertNotIn("verification", client.names())
+
+
+class StructuredReviewTests(unittest.TestCase):
+    def test_schema_allows_only_retrieved_labels_and_no_observed_basis_without_image(self):
+        client = FakeOpenAI(triage=triage(), ux_review=GOOD_REVIEW, verification=verdict())
+        run(client)
+        schema = client.calls[1][1]["response_format"]["json_schema"]["schema"]
+        finding_schema = schema["properties"]["sections"]["items"]["properties"]["findings"]["items"]
+        self.assertEqual(finding_schema["properties"]["citations"]["items"]["enum"],
+                         ["K1", "K2", "K3", "K4", "K5"])
+        self.assertEqual(finding_schema["properties"]["basis"]["enum"], ["reported", "assumed"])
+
+    def test_missing_summary_is_regenerated(self):
+        client = FakeOpenAI(triage=triage(), ux_review=[review_doc(summary=" "), GOOD_REVIEW],
+                            verification=verdict())
+        state, _ = run(client)
+        self.assertIn("executive summary", client.payload(2)["revision_feedback"])
+        self.assertTrue(state["validated"])
+
+    def test_inline_labels_move_into_citations(self):
+        doc = review_doc(sections=[{"title": "Form length", "findings": [
+            finding(detail="Too many fields [K2].", citations=())]}])
+        client = FakeOpenAI(triage=triage(), ux_review=doc, verification=verdict())
+        state, _ = run(client)
+        item = state["review"]["sections"][0]["findings"][0]
+        self.assertEqual((item["detail"], item["citations"]), ("Too many fields.", ["K2"]))
+
+
+class ScreenshotTests(unittest.TestCase):
+    def test_every_call_sees_the_screenshot_and_observed_basis_is_allowed(self):
+        client = FakeOpenAI(triage=triage(), ux_review=GOOD_REVIEW, verification=verdict())
+        state = build_graph(client, FakeQdrant([UNITS, REWRITE_UNITS])).invoke(
+            initial_state("", IMAGE))
+        self.assertTrue(state["validated"])
+        self.assertEqual([client.images(i) for i in range(3)],
+                         [[(IMAGE, "low")], [(IMAGE, "high")], [(IMAGE, "high")]])
+        self.assertTrue(all(client.payload(i)["screenshot_attached"] for i in range(3)))
+        schema = client.calls[1][1]["response_format"]["json_schema"]["schema"]
+        bases = schema["properties"]["sections"]["items"]["properties"]["findings"]["items"][
+            "properties"]["basis"]["enum"]
+        self.assertIn("observed", bases)
+
+    def test_image_only_review_uses_default_question(self):
+        state = initial_state("  ", IMAGE)
+        self.assertTrue(state["user_query"].startswith("Review this screen"))
+
+    def test_text_review_sends_no_image(self):
+        client = FakeOpenAI(triage=triage(), ux_review=GOOD_REVIEW, verification=verdict())
+        run(client)
+        self.assertEqual([client.images(i) for i in range(3)], [[], [], []])
 
 
 class FailureTests(unittest.TestCase):

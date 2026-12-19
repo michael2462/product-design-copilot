@@ -29,6 +29,17 @@ MAX_ATTEMPTS = 2      # generation attempts per review, shared by every retry pa
 MAX_QUERY_CHARS = 4000
 MAX_BODY_BYTES = 64 * 1024
 
+# ---- Screenshot reviews ----------------------------------------------------- #
+# One image per /review request, held in memory for that request only. The browser
+# downsizes and re-encodes before upload (which also strips EXIF/location metadata),
+# so real uploads are usually well under 1 MB. The caps keep the JSON body below the
+# 4.5 MB request limit of serverless hosts such as Vercel.
+MAX_IMAGE_BYTES = 3 * 1024 * 1024          # decoded image
+MAX_REVIEW_BODY_BYTES = 4_400_000          # base64 image + question + JSON
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp")
+DEFAULT_IMAGE_QUERY = ("Review this screen for usability problems: layout, visual hierarchy, "
+                       "labels, readability and interaction issues.")
+
 # ---- Visual research ------------------------------------------------------- #
 DEFAULT_VISUAL_RESEARCH_WEBHOOK = "http://localhost:5678/webhook/product-design-visual-research"
 DEFAULT_VISUAL_RESEARCH_TIMEOUT = 120.0

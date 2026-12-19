@@ -68,12 +68,14 @@ Five independent layers, from the outermost:
    (`RATE_LIMIT_*_PER_MINUTE`). `TRUST_PROXY_HEADERS=true` makes the app read the real
    client IP from Vercel's `X-Forwarded-For`; without it every visitor would share
    Vercel's address.
-2. **Global daily cap** across all instances: 30 reviews and 15 researches per UTC day
-   (`DAILY_LIMIT_*`). Counters live in the `pdc_usage` Qdrant collection, so every
+2. **Global daily cap** across all instances: 30 reviews (of which at most 10 with a
+   screenshot) and 15 researches per UTC day (`DAILY_LIMIT_*`). Counters live in the `pdc_usage` Qdrant collection, so every
    instance shares them. Once a cap is reached the API answers 429 "The public demo
    has reached today's usage limit", with `Retry-After` set to UTC midnight.
-3. **Input limits**: 4,000 characters per query, 64 KB per request body, at most
-   6 source URLs. Invalid requests are rejected before they count or cost anything.
+3. **Input limits**: 4,000 characters per query, 64 KB per request body (4.4 MB on
+   `/review` for one PNG/JPEG/WebP screenshot of at most 3 MB, checked by file
+   signature), at most 6 source URLs. Invalid requests are rejected before they count
+   or cost anything. Screenshots are processed in memory and never logged or stored.
 4. **Outbound restrictions**: the server only fetches article pages from the 12 sites
    the knowledge base cites (`VISUAL_RESEARCH_ALLOWED_HOSTS`). Every URL and redirect is
    checked against private and internal addresses (SSRF protection). Image checks
@@ -87,9 +89,10 @@ Five independent layers, from the outermost:
    resets at the start of next month." instead of a generic failure. OpenAI notes
    enforcement is not instantaneous, so spend can exceed $5 by a few cents.
 
-Measured cost: about **$0.003 per review** and a similar amount per visual research
-(gpt-4.1-mini, measured on 2026-12-19). The daily caps (30 + 15) allow about
-$0.15/day, roughly $4.50/month, if someone exhausted them every day. That keeps a
+Measured cost: about **$0.003 per text review**, **$0.006 per screenshot review** and
+$0.003 per visual research (gpt-4.1-mini, measured on 2026-12-19). The daily caps
+(20 text + 10 screenshot reviews + 15 researches) allow about $0.17/day if someone
+exhausted them every day, which the $5 hard limit still bounds at $5/month. That keeps a
 single bad day from consuming the whole $5. Normal portfolio traffic costs cents.
 
 Other protections: the API key and all credentials are server-side environment
@@ -109,6 +112,7 @@ michaelsheinberg.com), `nosniff`, a referrer policy and a permissions policy.
 | `TRUST_PROXY_HEADERS` | `true` | no |
 | `EMAIL_ENABLED` | `false` | no |
 | `DAILY_LIMIT_REVIEW` / `DAILY_LIMIT_VISUAL_RESEARCH` | `30` / `15` | no |
+| `DAILY_LIMIT_REVIEW_IMAGE` | `10` (screenshot reviews, counted within the 30) | no |
 | `RATE_LIMIT_REVIEW_PER_MINUTE` / `RATE_LIMIT_VISUAL_RESEARCH_PER_MINUTE` | `5` / `3` | no |
 | `OPENAI_CHAT_MODEL` | `gpt-4.1-mini` | no |
 | `VISUAL_RESEARCH_ENGINE` | `python` | no |
@@ -239,6 +243,7 @@ The same is in the dashboard: Deployments → ⋯ → "Instant Rollback". A roll
 seconds, because nothing is rebuilt.
 
 Emergency switches, each followed by a redeploy:
+* Turn off screenshot reviews only: set `DAILY_LIMIT_REVIEW_IMAGE=1`.
 * Stop all AI spending at once: set `DAILY_LIMIT_REVIEW=1` and `DAILY_LIMIT_VISUAL_RESEARCH=1`,
   or revoke the OpenAI key. The UI then shows a friendly error.
 * Take the demo offline: Vercel dashboard → Project → Settings → General → "Pause

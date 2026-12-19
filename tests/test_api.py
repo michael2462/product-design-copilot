@@ -42,8 +42,10 @@ class ReviewApiTests(unittest.TestCase):
 
     def test_original_keys_are_unchanged(self):
         body = self.client.post("/review", json={"query": "signup"}).json
-        self.assertEqual(set(body), {"status", "answer", "message", "clarification_question",
-                                     "sources", "generation_attempts", "metadata"})
+        # "review" (the structured review) is the only addition.
+        self.assertEqual(set(body), {"status", "answer", "review", "message",
+                                     "clarification_question", "sources",
+                                     "generation_attempts", "metadata"})
         self.assertTrue({"detected_platform", "detected_category", "filters_applied",
                          "fallback_used"} <= set(body["metadata"]))
         # Deprecated: the metadata filter is gone; the keys stay with constant values.
@@ -62,10 +64,16 @@ class ReviewApiTests(unittest.TestCase):
         self.runner.assert_not_called()
 
     def test_oversized_body_is_413_json(self):
-        response = self.client.post("/review", data=json.dumps({"query": "x" * 70_000}),
+        # /review takes a screenshot, so its cap is larger than every other route's.
+        response = self.client.post("/review", data=json.dumps({"query": "x" * 4_500_000}),
+                                    content_type="application/json")
+        self.assertEqual(response.status_code, 413)
+        self.assertIn("screenshot is too large", response.json["error"])
+        response = self.client.post("/visual-research", data=json.dumps({"issue": "x" * 70_000}),
                                     content_type="application/json")
         self.assertEqual(response.status_code, 413)
         self.assertIn("error", response.json)
+        self.runner.assert_not_called()
 
     def test_rate_limit(self):
         with patch.dict(os.environ, {"RATE_LIMIT_REVIEW_PER_MINUTE": "2"}):

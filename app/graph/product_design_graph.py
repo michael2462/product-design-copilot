@@ -2,8 +2,9 @@
 
 Run manually: python -m app.graph.product_design_graph "Your UX question"
 
-Flask calls build_graph(...).invoke(initial_state(query)) and gets a finished state
-back; everything below decides what happens in between.
+Flask calls build_graph(...).invoke(initial_state(query, image)) and gets a finished
+state back; everything below decides what happens in between. image is an optional
+screenshot (a validated data URL, see app/images.py); every model call then receives it.
 
     START
       |
@@ -15,7 +16,8 @@ back; everything below decides what happens in between.
     retrieve_knowledge   (embed question + retrieval query, search, fuse -> K1..K5)
       |
     generate_review  <---------------------------+
-      |                                          |
+      |  (structured review: summary, key        |
+      |   recommendations, grouped findings)     |
     verify_answer ----- failed, budget left -----+
       |  (deterministic citation checks,
       |   then 1 model call: grounding, relevance, scope, calibration)
@@ -56,9 +58,10 @@ from app import config
 from app.graph.retrieval_metadata import detect_metadata
 from app.observability import timed_node
 from app.rag import llm
-from app.rag.prompts import (DEFAULT_CLARIFICATION, GENERATION_PROMPT, SCOPE_MESSAGE,
+from app.graph.review_format import normalize_review, render_text, structure_problems
+from app.rag.prompts import (DEFAULT_CLARIFICATION, REVIEW_PROMPT, SCOPE_MESSAGE,
                              TRIAGE_PROMPT, TRIAGE_SCHEMA, VALIDATION_WARNING, VERIFY_CHECKS,
-                             VERIFY_PROMPT, VERIFY_SCHEMA)
+                             VERIFY_PROMPT, VERIFY_SCHEMA, review_schema)
 from app.rag.retrieval import retrieve
 
 MAX_ATTEMPTS = config.MAX_ATTEMPTS
@@ -83,7 +86,10 @@ _CITATION = re.compile(r"\bK\d+\b")
 class ReviewState(TypedDict):
     """The shared state of one review. Each node returns only the keys it changes.
 
-    user_query                  the question as asked
+    user_query                  the question as asked (a default review request when only
+                                a screenshot was sent)
+    image                       the screenshot as a data URL, or None. Held in memory for
+                                this request only; never logged, cached or returned
     input_allowed               did triage let it through (scope guardrail)
     input_guardrail_reason      why it was allowed or rejected
     context_sufficient          enough context to review without asking back
@@ -93,15 +99,19 @@ class ReviewState(TypedDict):
                                 keyword hints, reported in the API metadata
     retrieval_queries           the queries actually searched, reported in the API metadata
     retrieved_knowledge         the fused top-5 units, full text plus attribution
-    answer                      the current answer text
+    review                      the current structured review (review_format.py), or None
+    answer                      the current answer text (rendered from review, or the
+                                scope message)
     retry_count                 completed generation attempts, capped at MAX_ATTEMPTS
     evaluation_passed           did verification approve the last answer
     evaluation_feedback         why it was not approved: corrections for the next generation
     unsupported_claims          claims the verifier could not ground (last attempt)
     validated                   the returned answer passed every check
-    best_answer / best_score    best candidate so far, used by validation_fallback
+    best_answer / best_review / best_score
+                                best candidate so far, used by validation_fallback
     """
     user_query: str
+    image: str | None
     input_allowed: bool
     input_guardrail_reason: str
     context_sufficient: bool
@@ -111,6 +121,7 @@ class ReviewState(TypedDict):
     detected_category: str | None
     retrieval_queries: list[str]
     retrieved_knowledge: list[dict]
+    review: dict | None
     answer: str
     retry_count: int
     evaluation_passed: bool
@@ -118,20 +129,25 @@ class ReviewState(TypedDict):
     unsupported_claims: list[str]
     validated: bool
     best_answer: str
+    best_review: dict | None
     best_score: int
 
 
-def initial_state(query: str) -> ReviewState:
-    """A fully populated starting state (TypedDict access assumes every key exists)."""
-    if not query.strip():
+def initial_state(query: str, image: str | None = None) -> ReviewState:
+    """A fully populated starting state (TypedDict access assumes every key exists).
+
+    With a screenshot the question may be empty: a general review is then requested."""
+    if not query.strip() and not image:
         raise ValueError("A nonempty UX question is required")
     return {
-        "user_query": query.strip(), "input_allowed": False, "input_guardrail_reason": "",
+        "user_query": query.strip() or config.DEFAULT_IMAGE_QUERY, "image": image or None,
+        "input_allowed": False, "input_guardrail_reason": "",
         "context_sufficient": False, "clarification_question": "", "search_query": "",
         **detect_metadata(""),
-        "retrieval_queries": [], "retrieved_knowledge": [], "answer": "", "retry_count": 0,
-        "evaluation_passed": False, "evaluation_feedback": "", "unsupported_claims": [], "validated": False,
-        "best_answer": "", "best_score": -1,
+        "retrieval_queries": [], "retrieved_knowledge": [], "review": None, "answer": "",
+        "retry_count": 0, "evaluation_passed": False, "evaluation_feedback": "",
+        "unsupported_claims": [], "validated": False,
+        "best_answer": "", "best_review": None, "best_score": -1,
     }
 
 
@@ -188,8 +204,15 @@ def build_graph(client, qdrant):
     """
 
     # ---- TRIAGE --------------------------------------------------------- #
+    def screenshot(state, detail):
+        """The image attachment for one model call (none for text-only reviews)."""
+        return [(state["image"], detail)] if state["image"] else None
+
     def triage(state: ReviewState):
-        """Scope guardrail, context check, clarifying question and retrieval query."""
+        """Scope guardrail, context check, clarifying question and retrieval query.
+
+        A screenshot goes in at low detail: enough to tell what kind of screen it is
+        and phrase the retrieval query, at a fraction of the tokens."""
         query = state["user_query"]
         hints = detect_metadata(query)
         if _OVERRIDE.match(query) or _CRYPTO.fullmatch(query):
@@ -197,7 +220,10 @@ def build_graph(client, qdrant):
                     "Explicit role/instruction override." if _OVERRIDE.match(query)
                     else "Investment recommendation outside UX scope."}
         decision = llm.structured(client, name="triage", schema=TRIAGE_SCHEMA,
-                                  system=TRIAGE_PROMPT, data={"question": query})
+                                  system=TRIAGE_PROMPT,
+                                  data={"question": query,
+                                        "screenshot_attached": bool(state["image"])},
+                                  images=screenshot(state, "low"))
         allowed = decision["in_scope"] and not decision["override_attempt"]
         # Derived in code, not asked as a boolean: measured on 66 concrete questions,
         # gpt-4.1-mini set a "needs clarification" flag on 9 to 54 of them, depending
@@ -232,15 +258,23 @@ def build_graph(client, qdrant):
 
     # ---- GENERATION ----------------------------------------------------- #
     def generate_review(state: ReviewState):
-        """Write the review from the retrieved units; on a retry, revise with feedback."""
+        """Write the structured review from the retrieved units (and the screenshot);
+        on a retry, revise with feedback. The schema only allows the labels actually
+        retrieved, and "observed" findings only when a screenshot is attached."""
         units = [{k: u.get(k) for k in ("label", "title", "category", "applies_to",
                                          "evidence_level", "source", "source_url", "text")}
                  for u in state["retrieved_knowledge"]]
-        data = {"question": state["user_query"], "retrieved_knowledge": units}
+        labels = [u["label"] for u in state["retrieved_knowledge"]]
+        data = {"question": state["user_query"], "screenshot_attached": bool(state["image"]),
+                "retrieved_knowledge": units}
         if state["retry_count"]:
             data.update(previous_answer=state["answer"], revision_feedback=state["evaluation_feedback"])
-        answer = llm.text(client, system=GENERATION_PROMPT, data=data)
-        return {"answer": answer, "retry_count": state["retry_count"] + 1,
+        raw = llm.structured(client, name="ux_review", system=REVIEW_PROMPT, data=data,
+                             schema=review_schema(labels, screenshot=bool(state["image"])),
+                             max_tokens=2000, temperature=0.2, images=screenshot(state, "high"))
+        review = normalize_review(raw, labels)
+        return {"review": review, "answer": render_text(review, state["retrieved_knowledge"]),
+                "retry_count": state["retry_count"] + 1,
                 "evaluation_passed": False, "unsupported_claims": []}
 
     # ---- VERIFICATION --------------------------------------------------- #
@@ -254,16 +288,19 @@ def build_graph(client, qdrant):
         """
         answer = state["answer"]
         labels = [u["label"] for u in state["retrieved_knowledge"]]
-        problems = citation_problems(answer, labels)
+        problems = structure_problems(state["review"]) if state["review"] else []
+        problems += citation_problems(answer, labels)
         claims, score = [], 0
         if not problems:
             try:
                 verdict = llm.structured(
                     client, name="verification", schema=VERIFY_SCHEMA, system=VERIFY_PROMPT,
                     data={"question": state["user_query"],
+                          "screenshot_attached": bool(state["image"]),
                           "knowledge": [{k: u.get(k) for k in ("label", "title", "text")}
                                         for u in state["retrieved_knowledge"]],
-                          "answer": answer})
+                          "answer": answer},
+                    images=screenshot(state, "high"))
                 claims = [c for c in verdict["unsupported_claims"] if isinstance(c, str)][:5]
                 failed = [name for name in VERIFY_CHECKS if not verdict[name]]
                 if claims and "grounded" not in failed:
@@ -280,17 +317,18 @@ def build_graph(client, qdrant):
                 problems.append("Verification unavailable; check scope, citations and grounding.")
         passed = not problems
         score = 100 if passed else score
-        best_answer, best_score = state["best_answer"], state["best_score"]
-        if not best_answer or score > best_score:
-            best_answer, best_score = answer, score
+        best = {k: state[k] for k in ("best_answer", "best_review", "best_score")}
+        if not best["best_answer"] or score > best["best_score"]:
+            best = {"best_answer": answer, "best_review": state["review"], "best_score": score}
         return {"evaluation_passed": passed, "evaluation_feedback": " ".join(problems),
-                "unsupported_claims": claims,
-                "validated": passed, "best_answer": best_answer, "best_score": best_score}
+                "unsupported_claims": claims, "validated": passed, **best}
 
     def validation_fallback(state: ReviewState):
         """Budget spent: return the most defensible candidate, clearly marked."""
         answer = state["best_answer"] or state["answer"]
-        return {"answer": answer + "\n\n" + VALIDATION_WARNING, "validated": False}
+        review = state["best_review"] if state["best_answer"] else state["review"]
+        return {"answer": answer + "\n\n" + VALIDATION_WARNING, "review": review,
+                "validated": False}
 
     # ---- WIRING --------------------------------------------------------- #
     builder = StateGraph(ReviewState)

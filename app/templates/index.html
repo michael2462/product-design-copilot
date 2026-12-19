@@ -34,8 +34,9 @@
     <section class="welcome" id="welcome">
       <h1>What are we reviewing today?</h1>
       <p>
-        Describe a flow, a screen or an interaction. You get a review grounded in product
-        design research, plus real-world examples of how it is handled in practice.
+        Describe a flow, a screen or an interaction, or attach a screenshot of it. You get a
+        review grounded in product design research, plus real-world examples of how it is
+        handled in practice.
       </p>
       <div class="chips" id="examples">
         <button type="button" class="chip">
@@ -55,21 +56,49 @@
   <div class="composer">
     <div class="rail">
       <form class="composer__box" id="composer" novalidate>
-        <label for="prompt" class="sr-only">Your question</label>
-        <textarea id="prompt" rows="1" required
-                  placeholder="Ask about a UX flow, screen, interaction, or product problem..."></textarea>
-        <button type="submit" class="send" id="send" aria-label="Send">
-          <span class="send__glyph" aria-hidden="true">&#8593;</span>
-        </button>
+        <div class="attachment" id="attachment" hidden>
+          <img class="attachment__thumb" id="attachment-thumb" alt="">
+          <div class="attachment__meta">
+            <span class="attachment__name" id="attachment-name"></span>
+            <span class="attachment__note">Sent to the AI model for this review only. Not stored.</span>
+          </div>
+          <button type="button" class="attachment__remove" id="attachment-remove"
+                  aria-label="Remove screenshot" title="Remove screenshot">&#215;</button>
+        </div>
+        <div class="composer__row">
+          <button type="button" class="attach" id="attach" aria-label="Attach a screenshot"
+                  title="Attach a screenshot (PNG, JPEG or WebP)">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+              <rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
+              <circle cx="9" cy="10" r="1.6" fill="currentColor"/>
+              <path d="M4.5 17.5l5-5 3.5 3.5 2.5-2.5 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <input type="file" id="file" class="sr-only" tabindex="-1" aria-hidden="true"
+                 accept="image/png,image/jpeg,image/webp">
+          <label for="prompt" class="sr-only">Your question</label>
+          <textarea id="prompt" rows="1"
+                    placeholder="Ask about a UX flow, screen, interaction, or product problem..."></textarea>
+          <button type="submit" class="send" id="send" aria-label="Send">
+            <span class="send__glyph" aria-hidden="true">&#8593;</span>
+          </button>
+        </div>
       </form>
       <p class="composer__hint">
         <span id="composer-error" class="composer__error" role="alert"></span>
-        <span class="composer__keys">Enter to send &middot; Shift + Enter for a new line</span>
+        <span class="composer__keys">Enter to send &middot; Shift + Enter for a new line &middot; Paste or drop a screenshot</span>
       </p>
     </div>
   </div>
 
 </main>
+
+<div class="dropzone" id="dropzone" hidden aria-hidden="true">
+  <div class="dropzone__panel">
+    <p class="dropzone__title">Drop a screenshot to review it</p>
+    <p class="dropzone__sub">PNG, JPEG or WebP &middot; one image</p>
+  </div>
+</div>
 
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>

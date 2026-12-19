@@ -1,7 +1,7 @@
 """Offline stand-ins for the OpenAI and Qdrant clients.
 
 FakeOpenAI routes chat calls by the structured-output schema name ("triage",
-"verification", "visual_selection"; plain text calls are "generation") to scripted
+"ux_review", "verification", "visual_selection"; plain text calls are "generation") to scripted
 responses, and records every call so tests can assert call counts and payloads.
 FakeQdrant serves rankings keyed by which embedding (query index) was searched.
 """
@@ -47,7 +47,18 @@ class FakeOpenAI:
 
     def payload(self, index):
         """The JSON data sent in the user message of call #index."""
-        return json.loads(self.calls[index][1]["messages"][1]["content"])
+        content = self.calls[index][1]["messages"][1]["content"]
+        if isinstance(content, list):          # vision call: text part + image parts
+            content = content[0]["text"]
+        return json.loads(content)
+
+    def images(self, index):
+        """[(url, detail)] attached to the user message of call #index."""
+        content = self.calls[index][1]["messages"][1]["content"]
+        if not isinstance(content, list):
+            return []
+        return [(part["image_url"]["url"], part["image_url"]["detail"])
+                for part in content if part.get("type") == "image_url"]
 
     def _chat(self, **kwargs):
         fmt = kwargs.get("response_format")
@@ -121,6 +132,29 @@ def verdict(grounded=True, answers=True, in_scope=True, calibrated=True, claims=
             "answers_question": answers, "in_scope": in_scope, "calibrated": calibrated,
             "feedback": feedback}
 
+
+def finding(title="Too many fields upfront", basis="assumed", priority="high",
+            detail="Each extra field adds effort before users see value.",
+            recommendation="Ask only for email and password at signup.", citations=("K1",)):
+    return {"title": title, "basis": basis, "priority": priority, "detail": detail,
+            "recommendation": recommendation, "citations": list(citations)}
+
+
+def review_doc(summary="Signup asks for too much before users see value; cut it to two fields.",
+               based_on="Assuming a consumer web signup with mostly new users.",
+               recommendations=(("Cut signup to email and password.", ("K1",)),),
+               sections=None):
+    """A structured review as the generator returns it (prompts.review_schema)."""
+    if sections is None:
+        sections = [{"title": "Form length and field effort",
+                     "findings": [finding(), finding(title="Optional fields look required",
+                                                     priority="medium", citations=("K2",))]}]
+    return {"summary": summary, "based_on": based_on,
+            "key_recommendations": [{"text": t, "citations": list(c)} for t, c in recommendations],
+            "sections": sections}
+
+
+GOOD_REVIEW = review_doc()
 
 GOOD_ANSWER = ("What seems problematic\n- Assuming a consumer signup, the form asks for too much [K1].\n"
                "Why it matters\n- Extra fields add effort [K2].\n"

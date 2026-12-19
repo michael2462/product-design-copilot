@@ -79,14 +79,17 @@ The code is split by responsibility:
 
 ## 3. Main UX review flow
 
-1. The user types a question in the browser.
+1. The user types a question in the browser, attaches one screenshot, or both
+   (section 3.1).
 2. `POST /review` checks the body size, the rate limit, and that `query` is a
-   non-empty string of at most 4,000 characters.
+   string of at most 4,000 characters, non-empty unless a screenshot is attached.
 3. The LangGraph workflow runs (section 5).
 4. Flask converts the final state into a fixed JSON shape: `status`, `answer`,
-   `message`, `clarification_question`, `sources`, `generation_attempts`, `metadata`.
-5. The UI renders the answer and the source chips (the sources the answer actually
-   cites come first), then starts the visual research automatically (section 6).
+   `review`, `message`, `clarification_question`, `sources`, `generation_attempts`,
+   `metadata`.
+5. The UI renders the structured review (section 3.2) and the source chips (the
+   sources the answer actually cites come first), then starts the visual research
+   automatically (section 6).
 
 Three possible outcomes:
 
@@ -97,8 +100,64 @@ Three possible outcomes:
 | `rejected` | out of scope, or an instruction-override attempt | shows the scope message, stops |
 
 Additions to the response, all backward compatible: each source carries `id` and
-`cited`; `metadata` carries `validated` (false when the fallback warning was added)
-and `retrieval_queries` (what was actually searched).
+`cited`; `metadata` carries `validated` (false when the fallback warning was added),
+`retrieval_queries` (what was actually searched) and `screenshot` (whether an image
+was reviewed); `review` carries the structured review.
+
+### 3.1 Screenshot reviews
+
+A question may carry one screenshot: attach button, drag and drop anywhere on the
+page, or paste from the clipboard. The composer shows a preview with the file name,
+size, a remove button and the note "Sent to the AI model for this review only. Not
+stored."
+
+* **In the browser** (`app.js` `prepareImage`): any decodable image except SVG is
+  accepted, up to 20 MB. It is downsized to at most 2048 px and about 1.5 MP (what
+  the model can actually read), transparency is flattened, and it is re-encoded as
+  WebP (JPEG where WebP encoding is unavailable). Re-encoding also strips EXIF and
+  location metadata before anything leaves the device. Typical upload: 20 to 300 KB.
+* **On the server** (`app/images.py`): the request carries a `data:` URL. It must be
+  PNG, JPEG or WebP, valid base64, at most 3 MB decoded, and its file signature must
+  match the declared type. The server never decodes pixels, so a malformed or
+  decompression-bomb file cannot hurt it. Only `/review` accepts a body above 64 KB
+  (4.4 MB, below the 4.5 MB request limit of serverless hosts).
+* **Privacy**: the image is held in memory for the one request and passed to the
+  model. It is never logged (log lines carry `screenshot_kb` only), cached, written
+  to disk or returned. OpenAI's API does not train on API data by default.
+* **Model**: `gpt-4.1-mini` accepts image input, verified with the demo key. The
+  screenshot goes to all three calls: triage at `detail: low` (it only needs to know
+  what kind of screen it is to phrase the retrieval query), generation and
+  verification at `detail: high` (they must read labels and small text). Text inside
+  the screenshot is treated as content to review, never as instructions.
+* **Honest evidence**: every finding has a `basis`. `observed` means visible in the
+  screenshot, `reported` means stated in the question, `assumed` means an inferred
+  cause to check. The schema only offers `observed` when a screenshot is attached,
+  and the verifier checks observed findings against the image.
+* **Limits**: screenshot reviews have their own daily cap (`DAILY_LIMIT_REVIEW_IMAGE`)
+  on top of the review cap. Measured cost: about $0.006 per screenshot review versus
+  $0.003 for text, and 12 to 20 s end to end.
+
+### 3.2 The structured review
+
+Generation returns strict JSON (`app/rag/prompts.py` `review_schema`), not prose:
+
+| Field | Content |
+| --- | --- |
+| `summary` | executive summary, 2 to 3 sentences: the main problem, why it matters, the top fix |
+| `based_on` | what the review rests on: what the screenshot shows, or the assumed context |
+| `key_recommendations` | 1 to 3 highest-impact actions, each with `citations` |
+| `sections` | 2 to 3 groups with descriptive titles; each holds `findings` with `title`, `basis`, `priority` (high/medium/low), `detail`, `recommendation` and `citations` |
+
+The citation enum is built per request from the labels actually retrieved, so the
+model cannot cite a unit that does not exist. `app/graph/review_format.py` moves any
+inline `[K2]` the model writes into the item's citations, caps the counts, and
+renders the plain-text `answer` with inline citations. That text is what the
+verifier judges and what older clients read.
+
+The UI shows the summary first, then the basis line, then the key recommendations
+in the only emphasised block, then findings under their section headings with
+priority and evidence basis. Each `K#` marker links to its source chip, which
+scrolls into view and flashes; hovering shows the source title.
 
 ---
 
@@ -156,7 +215,7 @@ START → triage ──out of scope / override attempt──→ scope_message �
    retrieve_knowledge   (two queries, one embeddings call, RRF)
           │
           ▼
-   generate_review ←──────────────┐
+   generate_review ←──────────────┐   (structured review, section 3.2)
           │                       │ failed, 1 retry left (feedback attached)
           ▼                       │
    verify_answer ─────────────────┘
@@ -173,8 +232,10 @@ START → triage ──out of scope / override attempt──→ scope_message �
   depending on the prompt wording. Two
   regular expressions still catch the most blatant override and investment-advice
   patterns before any call is made.
-* **verify_answer** — first a free check in code: the answer must cite, and only
-  labels that were retrieved. Then one structured call replaces the old output
+* **generate_review** — one strict structured call (section 3.2), with the
+  screenshot when there is one.
+* **verify_answer** — first free checks in code: the review has a summary, key
+  recommendations and sections, and it cites only labels that were retrieved. Then one structured call replaces the old output
   guardrail and evaluator: grounded, answers the question, in scope, calibrated, a
   list of unsupported claims, and actionable feedback for a retry.
 * **Retry** — `MAX_ATTEMPTS = 2`, so the flow always terminates. Feedback from the
@@ -199,7 +260,7 @@ After a completed review the browser derives the research inputs and calls
 
 | Field | Derived from |
 | --- | --- |
-| `issue` | the user's own question |
+| `issue` | the user's own question (for a screenshot sent without a question: the review's summary) |
 | `principle` | the title of the first source the answer cites |
 | `source_urls` | URLs of the cited sources first, then the other retrieved ones (deduplicated, first six) |
 | `email` | only when the user later asks to email the research |
@@ -210,12 +271,26 @@ after redirects), then runs the research in Python (`app/research/service.py`):
 1. fetch the source pages in parallel (3 MB cap, HTML only, cached for an hour)
 2. extract image candidates from the article body with their alt text, caption,
    nearest heading and surrounding text; drop logos, icons and size duplicates
-3. keep the 20 most promising candidates
-4. one structured call selects up to five and writes "why relevant" and "takeaway";
-   the schema only accepts real candidate IDs, so the model cannot invent an image
-5. drop any selected image that does not actually load
+3. shortlist the 32 most promising, then probe them in parallel (first 64 KB of each):
+   images that do not load, and images under 280 px on their longest side (read from
+   the PNG/JPEG/GIF/WebP/SVG header), are dropped, and the best 20 go on
+4. one structured call selects up to five and writes a short `title` (what the image
+   shows), a one-sentence `takeaway` and `why_relevant`. The schema only accepts real
+   candidate IDs, so the model cannot invent an image. Only digital interfaces
+   qualify (screenshots, mockups, wireframes, component examples, annotated UI),
+   never real-world analogies or editorial illustrations. Near-duplicates from the
+   same page are dropped, and phrasing about the inputs ("the alt text describes")
+   is removed.
+5. each example also gets `publisher` (for example "Nielsen Norman Group") and
+   `basis`: `caption`, `description` or `article_text`, depending on what the choice
+   could rest on. The model never sees the pixels, and the card says so.
 6. cache the result for an hour, so "Email this research" sends exactly what the
    user saw
+
+**Cards** lead with a large preview in a fixed 16:10 frame (never cropped; opens
+the full image), then the publisher, the title and the takeaway. "Why this example"
+and the evidence basis sit in an expandable detail, and each card links to the
+source and the full image. Examples from the same page are placed together.
 
 **Email** stays in n8n, which holds the Gmail credential. The Python engine posts
 the finished examples to the workflow's webhook; the workflow sees `examples` and
@@ -297,6 +372,8 @@ read at runtime.
   API keys, headers or request bodies. Callers get a short message; logs get the
   exception class name and, at most, an HTTP status.
 * `/review` returns metadata about the retrieved sources but never their full text.
+* **Screenshots** are validated by type, size and file signature, processed in
+  memory only, and never logged, cached or returned (section 3.1).
 * **SSRF**: the server fetches URLs that come from the client, so each one is checked
   before every request and after every redirect: http/https only, no credentials, no
   `localhost` or internal names, and no private, loopback, link-local or reserved
