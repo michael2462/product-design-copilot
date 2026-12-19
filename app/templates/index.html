@@ -78,7 +78,12 @@
 <div class="layout">
 
   <aside class="sidebar" id="sidebar" hidden aria-label="Saved reviews">
-    <button type="button" class="btn btn--primary sidebar__new" id="new-review">New review</button>
+    <button type="button" class="btn sidebar__new" id="new-review">
+      <svg class="sidebar__new-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+        <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      New review
+    </button>
     <h2 class="sidebar__title">Saved reviews</h2>
     <ul class="conv-list" id="conv-list"></ul>
     <p class="sidebar__empty" id="conv-empty">Your reviews appear here.</p>

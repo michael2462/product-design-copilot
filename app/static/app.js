@@ -353,9 +353,31 @@
   /* Where a message about an attachment belongs: the upload card or the composer. */
   function errorTarget() { return onWelcome() ? uploadError : composerError; }
 
+  /* The composer grows with its text up to its CSS max-height, and only past that
+     scrolls (.is-scrollable). While hidden it has no size to measure: measuring
+     then pinned it below its own line height, which showed a needless scrollbar. */
   function autoGrow() {
+    if (!promptInput.offsetWidth) { return; }
+    promptInput.classList.remove("is-scrollable");
     promptInput.style.height = "auto";
-    promptInput.style.height = Math.min(promptInput.scrollHeight, 220) + "px";
+    var max = parseFloat(window.getComputedStyle(promptInput).maxHeight) || 220;
+    var full = promptInput.scrollHeight;
+    promptInput.style.height = Math.min(full, max) + "px";
+    promptInput.classList.toggle("is-scrollable", full > max);
+    /* Typing at the end: keep the bottom padding in view, not just the caret's line. */
+    if (full > max && promptInput.selectionEnd === promptInput.value.length) {
+      promptInput.scrollTop = full;
+    }
+  }
+
+  /* Measure again when the composer appears and whenever its width changes the
+     line wrapping (window resize, phone rotation). Height changes are ignored. */
+  if (window.ResizeObserver) {
+    var promptWidth = 0;
+    new ResizeObserver(function () {
+      var width = promptInput.offsetWidth;   /* 0 while hidden */
+      if (width !== promptWidth) { promptWidth = width; autoGrow(); }
+    }).observe(promptInput);
   }
 
   function setBusy(state) {
