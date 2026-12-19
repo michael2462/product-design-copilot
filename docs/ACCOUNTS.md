@@ -33,7 +33,8 @@ questions reach it as extra context in the same graph.
 **Chosen: Authlib in Flask, with Neon Postgres (free plan).**
 * One new managed service plus one credential.
 * Plain SQL with no ORM, so it is portable to any Postgres.
-* Neon branches give the preview its own database.
+* Preview and production are separate Neon projects, so they share no data or
+  credentials ([ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md)).
 * The free plan bills nothing beyond it. It scales to zero after 5 minutes idle, and
   the first query after that takes about 0.5–1 s.
 

@@ -210,10 +210,9 @@ michaelsheinberg.com is on Cloudflare and stays there. A single record was added
 
 No other record was touched, so the portfolio site is unaffected.
 
-> Checked 2026-12-19: `copilot.michaelsheinberg.com` does **not** resolve in public DNS
-> (NXDOMAIN from 1.1.1.1). Production answers at `product-design-copilot.vercel.app`.
-> Check the Cloudflare record before relying on the custom domain. The proxy must stay
-off: Vercel issues and renews the TLS certificate itself and needs to see the traffic
+The record was added on 2026-12-19 (before that, the name didn't resolve). It
+resolves through 1.1.1.1, and the domain is verified in the Vercel project. The proxy
+must stay off: Vercel issues and renews the TLS certificate itself and needs to see the traffic
 directly.
 
 ## 7. Maintenance
