@@ -65,10 +65,10 @@ class TTLCache:
 PAGE_CACHE = TTLCache(CACHE_TTL_SECONDS)
 
 
-def _request(client, method, url, *, headers=None):
+def _request(client, method, url, *, headers=None, use_allowlist=True):
     """Follow redirects manually so each hop is checked; returns an open response."""
     for _ in range(MAX_REDIRECTS + 1):
-        safe, reason = check_public_url(url)
+        safe, reason = check_public_url(url, use_allowlist=use_allowlist)
         if reason:
             raise ValueError(f"blocked URL ({reason})")
         response = client.send(client.build_request(method, safe, headers=headers), stream=True)
@@ -136,7 +136,8 @@ def image_available(url, client=None):
     client = client or httpx.Client(timeout=IMAGE_TIMEOUT, headers={"User-Agent": USER_AGENT})
     ok = False
     try:
-        _, response = _request(client, "GET", url, headers={"Range": "bytes=0-2047"})
+        _, response = _request(client, "GET", url, headers={"Range": "bytes=0-2047"},
+                               use_allowlist=False)
         try:
             ok = (response.status_code in (200, 206)
                   and response.headers.get("content-type", "").lower().startswith("image/"))

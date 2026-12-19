@@ -23,8 +23,8 @@ What gets embedded vs stored
     generation step later receives as context.
 
 Safety properties
-    * The collection is checked, never created or reconfigured - see the README for
-      the one-time collection-creation command.
+    * The collection is checked, never reconfigured. It is created only when asked
+      with --create-collection and only if it does not exist yet.
     * Point ids come from the project-relative path, so re-running upserts the same
       points instead of duplicating them. Renaming a file changes its id.
     * A parse or embedding failure skips that one file and keeps going; a failed
@@ -32,8 +32,11 @@ Safety properties
     * Every run prints a summary: discovered / embedded / written / skipped.
       A healthy run reads 82 / 82 / 82 / 0.
 
+    python scripts/ingest_knowledge_base.py --create-collection
+        also creates the collection first if it is missing (a new hosted cluster)
+
 Environment: OPENAI_API_KEY is required; QDRANT_URL defaults to
-http://localhost:6333. Project-root .env is loaded without overriding existing
+http://localhost:6333; QDRANT_API_KEY is needed for a hosted cluster (Qdrant Cloud). Project-root .env is loaded without overriding existing
 environment variables.
 """
 
@@ -206,8 +209,13 @@ def main() -> int:
             raise ValueError("Missing dependencies. Install requirements.txt before ingestion") from exc
 
         qdrant_url = os.environ.get("QDRANT_URL", "").strip() or "http://localhost:6333"
+        qdrant_key = os.environ.get("QDRANT_API_KEY", "").strip() or None
         try:
-            qdrant = QdrantClient(url=qdrant_url, timeout=30)
+            qdrant = QdrantClient(url=qdrant_url, api_key=qdrant_key, timeout=30)
+            if "--create-collection" in sys.argv[1:] and not qdrant.collection_exists(COLLECTION):
+                qdrant.create_collection(COLLECTION, vectors_config=models.VectorParams(
+                    size=DIMENSIONS, distance=models.Distance.COSINE))
+                print(f"Created collection {COLLECTION} ({DIMENSIONS}-d, Cosine)")
             collection = qdrant.get_collection(COLLECTION)
         except Exception as exc:
             raise ValueError(

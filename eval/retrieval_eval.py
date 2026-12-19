@@ -226,7 +226,7 @@ def main():
 
     client = OpenAI(timeout=60, max_retries=2)
     qdrant = QdrantClient(url=os.getenv("QDRANT_URL") or "http://localhost:6333",
-                          timeout=30, check_compatibility=False)
+                          api_key=os.getenv("QDRANT_API_KEY") or None, timeout=30, check_compatibility=False)
     dataset = load_jsonl("retrieval.jsonl")
     queries = [row["query"] for row in dataset]
     cache = EmbeddingCache(client)

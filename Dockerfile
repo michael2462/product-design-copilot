@@ -27,11 +27,11 @@ USER copilot
 EXPOSE 5000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=4).status==200 else 1)"
+    CMD python -c "import os,urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/health' % (os.getenv('PORT') or 5000), timeout=4).status==200 else 1)"
 
 # A production WSGI server instead of Flask's development server. Two worker
 # processes x 8 threads; reviews take 5-30 s and wait on network I/O, so threads
 # carry the concurrency. --timeout must exceed the slowest request (n8n: 120 s).
 # The app writes its own structured request log, so gunicorn's access log is off.
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "--threads", "8", \
-     "--timeout", "180", "--graceful-timeout", "30", "app.api:create_app()"]
+# The port is $PORT when the platform sets it (Vercel, Render, Cloud Run), else 5000.
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-5000} --workers 2 --threads 8 --timeout 180 --graceful-timeout 30 'app.api:create_app()'"]

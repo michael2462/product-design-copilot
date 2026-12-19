@@ -335,7 +335,7 @@ def main():
             return 1
         with ExitStack() as stack:
             client = stack.enter_context(OpenAI(timeout=config.openai_timeout(), max_retries=2))
-            qdrant = QdrantClient(url=config.qdrant_url(), timeout=30, check_compatibility=False)
+            qdrant = QdrantClient(url=config.qdrant_url(), api_key=config.qdrant_api_key(), timeout=30, check_compatibility=False)
             stack.callback(qdrant.close)
             result = build_graph(client, qdrant).invoke(initial_state(query))
         print(f"Input allowed: {result['input_allowed']} ({result['input_guardrail_reason']})")

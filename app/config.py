@@ -85,3 +85,36 @@ def research_cache_dir():
 def rate_limit(name, default):
     """Requests per minute per client for one route; 0 disables the limit."""
     return env_int(f"RATE_LIMIT_{name}_PER_MINUTE", default)
+
+
+# ---- Public deployment ------------------------------------------------------ #
+USAGE_COLLECTION = "pdc_usage"   # global daily request counters (no vectors)
+
+
+def env_bool(name, default):
+    raw = os.getenv(name, "").strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
+def qdrant_api_key():
+    """API key for a hosted Qdrant (Qdrant Cloud); None for an open local instance."""
+    return env_str("QDRANT_API_KEY") or None
+
+
+def daily_limit(name):
+    """Requests per UTC day for one route across ALL instances; 0 (default) disables."""
+    return env_int(f"DAILY_LIMIT_{name}", 0)
+
+
+def email_enabled():
+    """Whether "Email this research" may be used. Turned off on the public demo."""
+    return env_bool("EMAIL_ENABLED", True)
+
+
+def trust_proxy_headers():
+    """Behind a reverse proxy (Vercel, Render...): take the client IP from X-Forwarded-For."""
+    return env_bool("TRUST_PROXY_HEADERS", False)

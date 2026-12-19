@@ -539,8 +539,11 @@
       emailCheckedAt = Date.now();
       emailCheck = fetch("/email-status", { headers: { Accept: "application/json" } })
         .then(function (response) { return response.ok ? response.json() : null; })
-        .then(function (data) { return Boolean(data && data.available === true); })
-        .catch(function () { return false; });
+        .then(function (data) {
+          if (data && data.available === true) { return "available"; }
+          return data && data.reason === "disabled" ? "disabled" : "down";
+        })
+        .catch(function () { return "down"; });
     }
     return emailCheck;
   }
@@ -634,11 +637,17 @@
     /* No research inputs means nothing to email. */
     if (payload) {
       row.appendChild(toggle);
-      emailAvailable().then(function (available) {
-        if (available) { return; }
+      emailAvailable().then(function (state) {
+        if (state === "available") { return; }
         toggle.disabled = true;
-        toggle.textContent = "Email unavailable";
-        toggle.title = "The email service is not running right now. The research above is unaffected.";
+        if (state === "disabled") {
+          toggle.textContent = "Email off in public demo";
+          toggle.title = "Emailing research is turned off on the public demo to prevent misuse. " +
+                         "It works in a local installation.";
+        } else {
+          toggle.textContent = "Email unavailable";
+          toggle.title = "The email service is not running right now. The research above is unaffected.";
+        }
       });
     }
     row.appendChild(retrievalDetails(review, research));

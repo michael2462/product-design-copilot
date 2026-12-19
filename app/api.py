@@ -7,7 +7,8 @@ In Docker:     gunicorn (see Dockerfile)
     GET  /health            liveness probe: the process is up (UI status chip, Docker)
     GET  /ready             readiness probe: Qdrant collection reachable and populated,
                             OpenAI key configured
-    GET  /email-status      {"available": bool}: is the email service (n8n) up
+    GET  /email-status      {"available": bool}: is the email service (n8n) up;
+                            {"available": false, "reason": "disabled"} when EMAIL_ENABLED=false
     POST /review            {"query": str}                       -> LangGraph UX review
     POST /visual-research   {"issue", "principle", "source_urls" [, "email"]}
                                                                  -> visual references
@@ -25,7 +26,12 @@ Design rules:
   goes back to the caller.
 * Every request gets an X-Request-ID and one structured log line with status,
   duration and, for reviews, model calls, tokens and estimated cost.
-* create_app(review_runner=..., research_runner=...) is the test seam.
+* Public deployment guards (all off by default, set on the public demo):
+  TRUST_PROXY_HEADERS takes the client IP from the proxy's X-Forwarded-For so the
+  per-IP limit sees real visitors; DAILY_LIMIT_<ROUTE> caps requests per UTC day
+  across every instance (app/security.py DailyBudget); EMAIL_ENABLED=false refuses
+  email requests before any work is done.
+* create_app(review_runner=..., research_runner=..., usage_budget=...) is the test seam.
 """
 
 from __future__ import annotations
@@ -40,7 +46,7 @@ from flask import Flask, g, jsonify, render_template, request
 
 from app import config
 from app.observability import end_request, log, new_request
-from app.security import RateLimiter, check_public_url
+from app.security import DailyBudget, RateLimiter, check_public_url
 
 INFO, WARNING, ERROR = 20, 30, 40
 
@@ -62,7 +68,8 @@ class Services:
         from app.graph.product_design_graph import build_graph
 
         self.openai = OpenAI(timeout=config.openai_timeout(), max_retries=2)
-        self.qdrant = QdrantClient(url=config.qdrant_url(), timeout=30, check_compatibility=False)
+        self.qdrant = QdrantClient(url=config.qdrant_url(), api_key=config.qdrant_api_key(),
+                                   timeout=30, check_compatibility=False)
         self.graph = build_graph(self.openai, self.qdrant)
         self._ready = True
 
@@ -246,14 +253,33 @@ def default_research_runner(payload):
 # --------------------------------------------------------------------------- #
 
 
-def create_app(review_runner=None, research_runner=None):
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    # Research images come from the cited source sites, so img-src allows any https host.
+    # frame-ancestors lets the portfolio embed the demo and nobody else.
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; connect-src 'self'; "
+        "style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+        "img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'; "
+        "frame-ancestors 'self' https://michaelsheinberg.com https://*.michaelsheinberg.com"),
+}
+
+
+def create_app(review_runner=None, research_runner=None, usage_budget=None):
     """Build the Flask app. Pass fakes for review_runner / research_runner in tests."""
     load_dotenv(config.PROJECT_ROOT / ".env", override=False)
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = config.MAX_BODY_BYTES
+    if config.trust_proxy_headers():
+        # One trusted hop: the platform's edge proxy appends the real client address.
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     runner = review_runner if review_runner is not None else run_review
     research = research_runner if research_runner is not None else default_research_runner
     limiter = RateLimiter()
+    budget = usage_budget if usage_budget is not None else DailyBudget(lambda: SERVICES.get().qdrant)
 
     # ---- request lifecycle: id, timing, one structured log line ---------- #
     @app.before_request
@@ -263,6 +289,8 @@ def create_app(review_runner=None, research_runner=None):
 
     @app.after_request
     def finish_request(response):
+        for header, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(header, value)
         metrics = getattr(g, "metrics", None)
         if metrics is not None:
             response.headers["X-Request-ID"] = metrics.request_id
@@ -295,6 +323,17 @@ def create_app(review_runner=None, research_runner=None):
         response = jsonify(error="Too many requests. Please wait a moment and try again.")
         response.status_code = 429
         response.headers["Retry-After"] = str(retry_after)
+        return response
+
+    def over_daily_budget(route):
+        """429 once the route has used today's global allowance (DAILY_LIMIT_<ROUTE>)."""
+        if budget.allow(route, config.daily_limit(route)):
+            return None
+        log(WARNING, "daily_budget.exhausted", route=route)
+        response = jsonify(error="The public demo has reached today's usage limit. "
+                                 "Please try again tomorrow.")
+        response.status_code = 429
+        response.headers["Retry-After"] = str(budget.seconds_until_reset())
         return response
 
     # ---- routes ---------------------------------------------------------- #
@@ -332,6 +371,8 @@ def create_app(review_runner=None, research_runner=None):
         health endpoint (result cached 30 s). It never affects /ready: the app works
         without email.
         """
+        if not config.email_enabled():
+            return jsonify(available=False, reason="disabled")
         from app.research.service import email_service_available
         return jsonify(available=email_service_available())
 
@@ -350,6 +391,8 @@ def create_app(review_runner=None, research_runner=None):
         if len(query) > config.MAX_QUERY_CHARS:
             return jsonify(error=f"query must be at most {config.MAX_QUERY_CHARS} characters."), 400
         limited = rate_limited("REVIEW", 20)
+        if limited is None:
+            limited = over_daily_budget("REVIEW")
         if limited is not None:
             return limited
         try:
@@ -370,6 +413,8 @@ def create_app(review_runner=None, research_runner=None):
         payload, error = visual_research_payload(body, resolve=_no_dns)
         if error:
             return jsonify(error=error), 400
+        if "email" in payload and not config.email_enabled():
+            return jsonify(error="Email delivery is turned off in this public demo."), 403
         # The limit goes before the DNS lookups, so a flood cannot make the server
         # resolve hosts for free.
         limited = rate_limited("VISUAL_RESEARCH", 10)
@@ -378,6 +423,9 @@ def create_app(review_runner=None, research_runner=None):
         payload, error = visual_research_payload(body)
         if error:
             return jsonify(error=error), 400
+        limited = over_daily_budget("VISUAL_RESEARCH")
+        if limited is not None:
+            return limited
         try:
             result, status = research(payload)
         except Exception as exc:

@@ -48,6 +48,10 @@ class UrlSafetyTests(unittest.TestCase):
             self.assertIsNone(check_public_url("https://design-system.service.gov.uk/", resolve=PUBLIC)[1])
             self.assertIsNotNone(check_public_url("https://example.org/", resolve=PUBLIC)[1])
             self.assertIsNotNone(check_public_url("https://notnngroup.com/", resolve=PUBLIC)[1])
+            # Image probes skip the allowlist (CDN hosts) but keep the address checks.
+            self.assertIsNone(check_public_url("https://lh3.googleusercontent.com/x",
+                                               resolve=PUBLIC, use_allowlist=False)[1])
+            self.assertIsNotNone(check_public_url("http://127.0.0.1/x", use_allowlist=False)[1])
 
     def test_overlong_url_is_rejected(self):
         self.assertIsNotNone(check_public_url("https://example.org/" + "a" * 3000, resolve=PUBLIC)[1])

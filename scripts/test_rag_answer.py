@@ -40,12 +40,12 @@ def main() -> int:
         return 1
     from openai import OpenAI
     from qdrant_client import QdrantClient
-    from app.config import qdrant_url
+    from app.config import qdrant_api_key, qdrant_url
     from app.rag import llm
     from app.rag.retrieval import retrieve
     try:
         with ExitStack() as stack:
-            qdrant = QdrantClient(url=qdrant_url(), timeout=30, check_compatibility=False)
+            qdrant = QdrantClient(url=qdrant_url(), api_key=qdrant_api_key(), timeout=30, check_compatibility=False)
             stack.callback(qdrant.close)
             client = stack.enter_context(OpenAI(timeout=60, max_retries=2))
             units = retrieve(question, client, qdrant).units

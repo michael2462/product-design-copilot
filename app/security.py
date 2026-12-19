@@ -60,6 +60,78 @@ class RateLimiter:
             return True, 0
 
 
+class DailyBudget:
+    """A global cap on requests per route per UTC day, shared by every instance.
+
+    Why: the per-IP limit above lives in one process's memory. On a public host that
+    runs several instances, or against many client IPs, it does not bound the total
+    OpenAI spend. This does: every accepted request is recorded as one point in a
+    small vectorless Qdrant collection, the same hosted Qdrant the knowledge base
+    lives in, so no new service is needed.
+
+    allow(route, limit) counts today's points for the route and records one more if
+    the count is below the limit. Check-then-write is not atomic, so a burst of
+    simultaneous requests can overshoot by at most the number in flight: fine for a
+    spending guard. If Qdrant cannot be reached it fails OPEN (logs and allows): a
+    review needs Qdrant anyway, and the OpenAI project budget remains the hard ceiling.
+    Old days are deleted once per process per day.
+    """
+
+    def __init__(self, get_qdrant, clock=time.time):
+        self._get_qdrant = get_qdrant
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._prepared_day = None
+
+    def _day(self):
+        return time.strftime("%Y-%m-%d", time.gmtime(self._clock()))
+
+    def seconds_until_reset(self):
+        now = self._clock()
+        return max(1, int(86400 - now % 86400))
+
+    def _prepare(self, qdrant, models, day):
+        with self._lock:
+            if self._prepared_day == day:
+                return
+            if not qdrant.collection_exists(config.USAGE_COLLECTION):
+                qdrant.create_collection(config.USAGE_COLLECTION, vectors_config={})
+                qdrant.create_payload_index(config.USAGE_COLLECTION, "bucket",
+                                            models.PayloadSchemaType.KEYWORD)
+                qdrant.create_payload_index(config.USAGE_COLLECTION, "day",
+                                            models.PayloadSchemaType.KEYWORD)
+            qdrant.delete(config.USAGE_COLLECTION, points_selector=models.FilterSelector(
+                filter=models.Filter(must=[models.FieldCondition(
+                    key="day", match=models.MatchExcept(**{"except": [day]}))])))
+            self._prepared_day = day
+
+    def used(self, route):
+        from qdrant_client import models
+        qdrant = self._get_qdrant()
+        bucket = f"{self._day()}:{route}"
+        return qdrant.count(config.USAGE_COLLECTION, exact=True, count_filter=models.Filter(
+            must=[models.FieldCondition(key="bucket", match=models.MatchValue(value=bucket))])).count
+
+    def allow(self, route, limit):
+        if limit <= 0:
+            return True
+        from uuid import uuid4
+        from qdrant_client import models
+        from app.observability import log
+        try:
+            qdrant = self._get_qdrant()
+            day = self._day()
+            self._prepare(qdrant, models, day)
+            if self.used(route) >= limit:
+                return False
+            qdrant.upsert(config.USAGE_COLLECTION, wait=False, points=[models.PointStruct(
+                id=str(uuid4()), vector={}, payload={"bucket": f"{day}:{route}", "day": day})])
+            return True
+        except Exception as exc:
+            log(30, "daily_budget.unavailable", route=route, error=type(exc).__name__)
+            return True
+
+
 # --------------------------------------------------------------------------- #
 #  Outbound URL safety                                                        #
 # --------------------------------------------------------------------------- #
@@ -96,8 +168,12 @@ def allowed_hosts():
     return [h.strip().lower().lstrip(".") for h in raw.split(",") if h.strip()]
 
 
-def check_public_url(raw, *, resolve=None):
+def check_public_url(raw, *, resolve=None, use_allowlist=True):
     """Return (normalized_url, None) for a safe public URL, else (None, reason).
+
+    use_allowlist=False skips VISUAL_RESEARCH_ALLOWED_HOSTS but keeps every other
+    check: image probes use it, because article images are often served from CDNs
+    (googleusercontent, cloudfront...) outside the allowed article sites.
 
     Markdown links "[title](https://...)" are unwrapped, as the n8n workflow allows.
     A host name that does not resolve is allowed: it cannot be fetched either, and
@@ -129,7 +205,7 @@ def check_public_url(raw, *, resolve=None):
     else:
         if host == "localhost" or host.endswith(_BLOCKED_SUFFIXES) or "." not in host:
             return None, "must point to a public host"
-        allow = allowed_hosts()
+        allow = allowed_hosts() if use_allowlist else []
         if allow and not any(host == h or host.endswith("." + h) for h in allow):
             return None, "host is not on the allowed list"
         try:
