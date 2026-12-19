@@ -36,8 +36,10 @@ BUDGET_ERROR_CODES = {"project_spend_limit_exceeded", "organization_spend_limit_
 
 
 def is_budget_error(exc):
-    """OpenAI refused because the spend limit or prepaid balance is used up (HTTP 429)."""
-    return getattr(exc, "code", None) in BUDGET_ERROR_CODES
+    """OpenAI refused because a spend limit (project or key) or the prepaid balance is
+    used up (HTTP 429)."""
+    code = getattr(exc, "code", None)
+    return isinstance(code, str) and (code in BUDGET_ERROR_CODES or "spend_limit" in code)
 
 
 def _complete(client, system, data, *, max_tokens, temperature, response_format=None):
