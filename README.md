@@ -4,6 +4,12 @@ A grounded Product Design / UX review assistant. It answers **only from a curate
 knowledge base** of 82 UX principles — never from unconstrained model memory — and
 every claim it makes must be traceable to a retrieved source.
 
+**Live product:** [copilot.michaelsheinberg.com](https://copilot.michaelsheinberg.com)
+
+![A review of a sign-up form, with prioritised recommendations](docs/images/review.png)
+
+**Why I built it:** general chatbots give confident UX advice without saying where it comes from. As a product designer, I wanted feedback I could check. This started as the final project of my AI development course, and I kept developing it into a live product.
+
 New here? Read **[docs/CODE_GUIDE.md](docs/CODE_GUIDE.md)**.
 Just want to run it? Follow **[docs/RUNBOOK.md](docs/RUNBOOK.md)**.
 What changed in the backend upgrade, and the numbers behind it:

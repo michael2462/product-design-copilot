@@ -27,7 +27,7 @@ Docker Desktop must be **running**, not just installed (its whale icon should sa
 ## A. Open the project folder
 
 ```powershell
-cd "C:\Users\micha\OneDrive\שולחן העבודה\פיתוח AI\פרוייקט סיום"
+cd "<project folder>"
 ```
 
 The folder name contains Hebrew characters. Always wrap the path in quotes.
@@ -358,7 +358,7 @@ Use `-v` only if you really want to wipe the knowledge base from Qdrant.
 ## Daily start-up (after the one-time setup)
 
 ```powershell
-cd "C:\Users\micha\OneDrive\שולחן העבודה\פיתוח AI\פרוייקט סיום"
+cd "<project folder>"
 .venv\Scripts\Activate.ps1
 docker compose up -d qdrant     # terminal 1
 npx n8n                         # terminal 2, only for email (leave running, workflow Active)
